@@ -325,17 +325,22 @@ internal class ColorOsFreeformCoordinator(
         }
     }
 
-    override fun onEntryCommitted(entry: RadialEntry) {
+    override fun onEntryCommitted(entry: RadialEntry, side: CornerSide) {
         entryLaunchGeneration++
         entryCatalog.cancelLaunch()
+        if (entry.target is PinnedTarget.App) {
+            inputEndpoint.release()
+            launchCommittedEntry(entry, side)
+            return
+        }
         val generation = pointerGeneration
         removeOverlay()
         handler.post {
-            if (generation == pointerGeneration) launchCommittedEntry(entry)
+            if (generation == pointerGeneration) launchCommittedEntry(entry, side)
         }
     }
 
-    private fun launchCommittedEntry(entry: RadialEntry) {
+    private fun launchCommittedEntry(entry: RadialEntry, side: CornerSide) {
         if (!isGestureEnvironmentAllowed()) return
         val target = entry.target
         if (target is PinnedTarget.Sidebar) {
@@ -359,7 +364,7 @@ internal class ColorOsFreeformCoordinator(
             return
         }
         target as PinnedTarget.App
-        when (val result = launcher.launch(android.content.ComponentName(target.packageName, target.className))) {
+        when (val result = launcher.launch(android.content.ComponentName(target.packageName, target.className), side)) {
             FreeformLaunchResult.Started -> Unit
             FreeformLaunchResult.TargetUnavailable ->
                 logger(Log.WARN, "FREEFORM_LAUNCH_TARGET_UNAVAILABLE", null)
@@ -389,6 +394,11 @@ internal class ColorOsFreeformCoordinator(
                             context.getSystemService(android.os.UserManager::class.java)?.isUserForeground == true
                         ) {
                             view.visibility = android.view.View.VISIBLE
+                            appCatalog.ensurePanelApps(lastSettings) { snapshot ->
+                                handler.post {
+                                    if (overlay === view) view.updatePanelApps(snapshot)
+                                }
+                            }
                             showBuiltInMorePanel(view)
                         } else if (result != ColorOsSidebarClient.Outcome.Shown) removeOverlay()
                     }

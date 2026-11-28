@@ -14,7 +14,6 @@ import android.os.Messenger
 import android.os.Process
 import android.os.SystemClock
 import android.os.UserManager
-import android.provider.Settings
 import android.util.Log
 import io.github.mangi.flyna.config.ModulePreferences
 import io.github.mangi.flyna.config.PinnedTarget
@@ -190,8 +189,7 @@ internal class ColorOsSidebarEntryEndpoint(
     private fun allowed(): Boolean = configuration.isAvailable &&
         service.getSystemService(UserManager::class.java)?.isUserForeground == true &&
         service.getSystemService(UserManager::class.java)?.isUserUnlocked == true &&
-        service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
-        Settings.Secure.getInt(service.contentResolver, "edge_panel_toggle", -1) == 1
+        service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
     private fun launchAllowed(target: PinnedTarget.Sidebar): Boolean = allowed() &&
         target.userId == (Process.myUid() / 100_000) && configuration.snapshot.enabled &&

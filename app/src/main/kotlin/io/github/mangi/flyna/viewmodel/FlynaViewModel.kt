@@ -71,7 +71,7 @@ internal class FlynaViewModel(private val container: AppContainer) : ViewModel()
 
     fun requestMissingScopes() = frameworkRepository.requestMissingScopes()
 
-    fun refreshSidebarCatalog() = sidebarRepository.refresh()
+    fun refreshSidebarCatalog(force: Boolean = true) = sidebarRepository.refresh(force = force)
 
     fun cancelSidebarCatalog() = sidebarRepository.cancel()
 

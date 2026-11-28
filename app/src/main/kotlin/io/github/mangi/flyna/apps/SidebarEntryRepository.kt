@@ -30,7 +30,10 @@ internal class SidebarEntryRepository(private val context: Context) {
     private var transfer: CatalogTransfer<SelectableEntry, io.github.mangi.flyna.config.PinnedTarget>? = null
     private val timeout = Runnable { fail() }
 
-    fun refresh() {
+    fun refresh(force: Boolean = true) {
+        if (!force && (mutableState.value.status == SidebarCatalogStatus.Loading ||
+                mutableState.value.status == SidebarCatalogStatus.Ready)
+        ) return
         cancel()
         val request = UUID.randomUUID().toString()
         id = request

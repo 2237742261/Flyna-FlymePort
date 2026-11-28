@@ -2,7 +2,6 @@ package io.github.mangi.flyna.platform.coloros
 
 import android.animation.Animator
 import android.content.Context
-import android.os.IInterface
 import android.util.TypedValue
 import android.view.Menu
 import android.view.View
@@ -24,7 +23,6 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
     private val handlerClass = loader.loadClass(HANDLER_CLASS)
     private val handler = handlerClass.getField("INSTANCE").get(null)
     private val getMain = handlerClass.getMethod("getMPanelMainView")
-    private val getResident = handlerClass.getMethod("getMResidentProcessHandler")
     private val getState = mainClass.getMethod("getMState")
     private val getUser = mainClass.getMethod("getMPanel")
     private val getLeft = mainClass.getMethod("getMIsLeft")
@@ -77,8 +75,7 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
         allClass.getMethod("showAllPanel", Boolean::class.javaPrimitiveType).call(view, leftSide())
     }
 
-    fun ready(): Boolean = view.isNotEmpty() && getMain.call(handler) != null &&
-        (getResident.call(handler) as? IInterface)?.asBinder()?.isBinderAlive == true
+    fun ready(): Boolean = view.isNotEmpty() && getMain.call(handler) != null
 
     fun sidebarHidden(): Boolean = (getMain.call(handler)?.let { getState.call(it) } as? Enum<*>)?.name == "FLOAT_BAR_SHOWING"
 

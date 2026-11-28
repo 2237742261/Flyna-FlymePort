@@ -17,7 +17,6 @@ import android.os.Process
 import android.os.RemoteException
 import android.os.SystemClock
 import android.os.UserManager
-import android.provider.Settings
 import android.util.Log
 import io.github.mangi.flyna.config.ModuleSettingsSnapshot
 import io.github.mangi.flyna.hook.ProcessConfiguration
@@ -30,6 +29,7 @@ internal class ColorOsAllAppsEndpoint(
     private val loader: ClassLoader,
     private val configuration: ProcessConfiguration,
     private val visualTarget: () -> ColorOsSidebarVisualTarget?,
+    private val visualTargetPending: () -> Boolean,
     private val log: (Int, String, Throwable?) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -196,7 +196,9 @@ internal class ColorOsAllAppsEndpoint(
 
     private fun prepare(id: String, deadline: Long, reply: Messenger) {
         val target = visualTarget()
-        if (target == null || request != null || !environmentAllowed() || !SidebarProtocol.isValidDeadline(deadline, SystemClock.uptimeMillis(), SidebarProtocol.PREPARE_TIMEOUT_MS)) {
+        if ((target == null && !visualTargetPending()) || request != null || !environmentAllowed() ||
+            !SidebarProtocol.isValidDeadline(deadline, SystemClock.uptimeMillis(), SidebarProtocol.PREPARE_TIMEOUT_MS)
+        ) {
             send(reply, id, SidebarProtocol.ABORTED)
             return
         }
@@ -218,7 +220,7 @@ internal class ColorOsAllAppsEndpoint(
         watchingPackages = true
         service.registerComponentCallbacks(components)
         watchingConfiguration = true
-        next.content = ColorOsAllAppsContent(loader, target)
+        if (target != null) next.content = ColorOsAllAppsContent(loader, target)
         advance()
     }
 
@@ -234,7 +236,17 @@ internal class ColorOsAllAppsEndpoint(
             finish(current, SidebarProtocol.CLEANED)
             return@safely
         }
-        val content = current.content
+        var content = current.content
+        if (content == null) {
+            val target = visualTarget()
+            if (target != null) {
+                content = ColorOsAllAppsContent(loader, target)
+                current.content = content
+            } else if (!visualTargetPending()) {
+                finish(current, SidebarProtocol.ABORTED)
+                return@safely
+            }
+        }
         if (current.phase == Phase.Preparing && content?.ready() == true) {
             if (!content.sidebarHidden()) {
                 finish(current, SidebarProtocol.ABORTED)
@@ -255,8 +267,7 @@ internal class ColorOsAllAppsEndpoint(
     private fun environmentAllowed(): Boolean =
         environment.isGestureAllowed(refreshKeyguard = true) &&
             service.getSystemService(UserManager::class.java)?.isUserForeground == true &&
-            service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
-            Settings.Secure.getInt(service.contentResolver, "edge_panel_toggle", -1) == 1
+            service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
     private fun cancel() { request?.let { finish(it, SidebarProtocol.ABORTED) } }
 

@@ -34,6 +34,7 @@ internal data class AppCatalogSnapshot(
     val radialApps: List<RadialEntry> = emptyList(),
     val panelApps: List<RadialEntry> = emptyList(),
     val settings: ModuleSettingsSnapshot = ModuleSettingsSnapshot(),
+    val panelAppCount: Int = panelApps.size,
 ) {
     fun matches(settings: ModuleSettingsSnapshot): Boolean =
         this.settings.pinsSaved == settings.pinsSaved &&
@@ -51,6 +52,7 @@ internal class ColorOsAppCatalog(
 
     private val contentRevision = AtomicLong()
     private var cachedContent: CatalogContent? = null // 仅目录工作线程访问。
+    private var cachedPanelEntries: List<RadialEntry> = emptyList() // 仅目录工作线程访问。
 
     @Volatile private var sidebarEntries: List<SelectableEntry> = emptyList()
 
@@ -74,25 +76,59 @@ internal class ColorOsAppCatalog(
                     loadContent(settings, revision) ?: return@execute
                 }
             cachedContent = content
-            val shapedRadial = content.radialApps.map { entry ->
-                val drawable = content.radialSources[entry.target]
-                if (drawable == null) entry else {
-                    try {
-                        entry.copy(
-                            icon = iconRenderer
-                                .shapedIcon(drawable)
-                                .toBitmap(),
-                        )
-                    } catch (_: RuntimeException) {
-                        entry
-                    }
-                }
+            val shapedRadial = content.radialCandidates.mapNotNull { candidate ->
+                buildRadialEntry(candidate)
             }
             shapedRadial.forEach { entry ->
                 entry.icon.prepareToDraw()
                 entry.badge?.prepareToDraw()
             }
-            if (revision == contentRevision.get()) publish(AppCatalogSnapshot(shapedRadial, content.panelApps, settings))
+            val panelTargets = content.panelCandidates.map { it.target }
+            val panelCached = cachedPanelEntries.map { it.target } == panelTargets
+            val initialPanel = if (panelCached) cachedPanelEntries else emptyList()
+            if (revision != contentRevision.get()) return@execute
+            publish(
+                AppCatalogSnapshot(
+                    radialApps = shapedRadial,
+                    panelApps = initialPanel,
+                    settings = settings,
+                    panelAppCount = panelTargets.size,
+                ),
+            )
+        }
+    }
+
+    /** 仅在原生智能侧边栏不可用且降级到内置全部面板时按需渲染其余应用图标。 */
+    fun ensurePanelApps(settings: ModuleSettingsSnapshot, onReady: (AppCatalogSnapshot) -> Unit) {
+        executor.execute {
+            val revision = contentRevision.get()
+            val content = cachedContent ?: loadContent(settings, revision) ?: return@execute
+            cachedContent = content
+            val panelTargets = content.panelCandidates.map { it.target }
+            val panelEntries =
+                if (cachedPanelEntries.map { it.target } == panelTargets) {
+                    cachedPanelEntries
+                } else {
+                    content.panelCandidates.mapNotNull { candidate ->
+                        if (revision != contentRevision.get()) return@execute
+                        buildPanelEntry(candidate)
+                    }.also { loaded ->
+                        if (revision != contentRevision.get()) return@execute
+                        loaded.forEach { it.icon.prepareToDraw() }
+                        cachedPanelEntries = loaded
+                    }
+                }
+            val shapedRadial = content.radialCandidates.mapNotNull { buildRadialEntry(it) }
+            if (revision == contentRevision.get()) {
+                onReady(
+                    AppCatalogSnapshot(
+                        radialApps = shapedRadial,
+                        panelApps = panelEntries,
+                        settings = settings,
+                        panelAppCount = panelEntries.size,
+                    ),
+                )
+            }
         }
     }
 
@@ -100,42 +136,49 @@ internal class ColorOsAppCatalog(
         val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return null
         val user = Process.myUserHandle()
         val activities = launcherApps.getActivityList(null, user)
-        val entries =
+        // 启动和目录筛选阶段只读取轻量元数据，避免一次性光栅化全机上百个应用图标。
+        val appCandidates =
             activities
                 .asSequence()
                 .filterNot { info -> info.componentName.packageName == MODULE_PACKAGE }
-                .mapNotNull(::toEntry)
-                .distinctBy(RadialEntry::target)
+                .mapNotNull(::toAppCandidate)
+                .distinctBy(CandidateItem::target)
                 .toList()
         val sidebar = sidebarEntries
-        val nativeEntries = sidebar.map {
-            RadialEntry(it.target, it.label, it.icon, it.badge, it.badge?.leftOffsetFraction() ?: 0f)
+        val sidebarCandidates = sidebar.map { entry ->
+            CandidateItem(
+                target = entry.target,
+                label = entry.label,
+                activityInfo = null,
+                sidebarEntry = entry,
+            )
         }
-        val byComponent = (entries + nativeEntries).associateBy(RadialEntry::target)
-        val recents = recentComponents().map { it.toTarget() }.mapNotNull(byComponent::get).distinctBy(RadialEntry::target)
+        val byTarget = (appCandidates + sidebarCandidates).associateBy(CandidateItem::target)
+        val recents = recentComponents().map { it.toTarget() }.mapNotNull(byTarget::get).distinctBy(CandidateItem::target)
         val collator = Collator.getInstance(Locale.getDefault())
         val alphabetical =
-            entries.sortedWith { first, second ->
+            appCandidates.sortedWith { first, second ->
                 collator.compare(first.label, second.label)
             }
-        val radial =
+        val radialCandidates =
             AppSelectionPolicy.radialItems(
                 pinsSaved = settings.pinsSaved,
-                availablePins = settings.pinnedTargets.mapNotNull(byComponent::get),
+                availablePins = settings.pinnedTargets.mapNotNull(byTarget::get),
                 recent = recents,
                 all = alphabetical,
-                identity = RadialEntry::target,
+                identity = CandidateItem::target,
                 limit = io.github.mangi.flyna.config.ModulePreferences.MAX_PINNED_APPS,
             )
-        val excluded = radial.mapTo(HashSet(), RadialEntry::target)
-        val panel =
+        val excluded = radialCandidates.mapTo(HashSet(), CandidateItem::target)
+        val panelCandidates =
             AppSelectionPolicy.panelItems(
                 recent = recents,
                 all = alphabetical,
                 excluded = excluded,
-                identity = RadialEntry::target,
+                identity = CandidateItem::target,
             )
-        val activityByComponent = activities.associateBy { it.componentName.toTarget() }
+        val activityByComponent: Map<PinnedTarget, LauncherActivityInfo> =
+            activities.associateBy { it.componentName.toTarget() }
         // 分身与主应用共用图标资源；包内只有一个入口时复用主用户的自适应图标，与普通应用同样原生塑形。
         val cloneActivities = sidebar
             .filter { (it.target as? PinnedTarget.Sidebar)?.kind == PinnedTarget.Kind.CloneApp }
@@ -143,25 +186,80 @@ internal class ColorOsAppCatalog(
                 activities.filter { it.componentName.packageName == entry.packageName }
                     .singleOrNull()?.let { entry.target to it }
             }.toMap()
-        val sources = radial.mapNotNull { entry ->
-            val info = activityByComponent[entry.target] ?: cloneActivities[entry.target]
-            if (info == null) return@mapNotNull entry.target to entry.icon.toDrawable(context.resources)
-            try {
-                entry.target to info.getIcon(context.resources.displayMetrics.densityDpi)
-            } catch (_: RuntimeException) {
-                null
-            }
-        }.toMap()
-        panel.forEach { it.icon.prepareToDraw() }
-        return CatalogContent(revision, settings, radial, panel, sources)
+        return CatalogContent(
+            revision = revision,
+            settings = settings,
+            radialCandidates = radialCandidates,
+            panelCandidates = panelCandidates,
+            activityByComponent = activityByComponent,
+            cloneActivities = cloneActivities,
+        )
     }
+
+    private fun buildRadialEntry(candidate: CandidateItem): RadialEntry? {
+        val sidebar = candidate.sidebarEntry
+        val cloneActivity = cachedContent?.cloneActivities?.get(candidate.target)
+        val activity = candidate.activityInfo ?: cachedContent?.activityByComponent?.get(candidate.target) ?: cloneActivity
+        val sourceDrawable = if (activity != null) {
+            try {
+                activity.getIcon(context.resources.displayMetrics.densityDpi)
+            } catch (_: RuntimeException) {
+                sidebar?.icon?.toDrawable(context.resources)
+            }
+        } else {
+            sidebar?.icon?.toDrawable(context.resources)
+        } ?: return null
+        val iconBitmap = try {
+            iconRenderer.shapedIcon(sourceDrawable).toBitmap()
+        } catch (_: RuntimeException) {
+            sidebar?.icon ?: sourceDrawable.toBitmap()
+        }
+        return RadialEntry(
+            target = candidate.target,
+            label = candidate.label,
+            icon = iconBitmap,
+            badge = sidebar?.badge,
+            badgeLeftOffsetFraction = sidebar?.badge?.leftOffsetFraction() ?: 0f,
+        )
+    }
+
+    private fun buildPanelEntry(candidate: CandidateItem): RadialEntry? {
+        val sidebar = candidate.sidebarEntry
+        if (sidebar != null) {
+            return RadialEntry(
+                target = candidate.target,
+                label = candidate.label,
+                icon = sidebar.icon,
+                badge = sidebar.badge,
+                badgeLeftOffsetFraction = sidebar.badge?.leftOffsetFraction() ?: 0f,
+            )
+        }
+        val info = candidate.activityInfo ?: return null
+        return try {
+            RadialEntry(
+                target = candidate.target,
+                label = candidate.label,
+                icon = info.getIcon(context.resources.displayMetrics.densityDpi).toBitmap(),
+            )
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private data class CandidateItem(
+        val target: PinnedTarget,
+        val label: String,
+        val activityInfo: LauncherActivityInfo?,
+        val sidebarEntry: SelectableEntry?,
+    )
 
     private data class CatalogContent(
         val revision: Long,
         val settings: ModuleSettingsSnapshot,
-        val radialApps: List<RadialEntry>,
-        val panelApps: List<RadialEntry>,
-        val radialSources: Map<PinnedTarget, Drawable>,
+        val radialCandidates: List<CandidateItem>,
+        val panelCandidates: List<CandidateItem>,
+        val activityByComponent: Map<PinnedTarget, LauncherActivityInfo>,
+        val cloneActivities: Map<PinnedTarget, LauncherActivityInfo>,
     )
 
     /** 在目录工作线程测量可见范围；左侧只平移角标，避免翻转其中的数字。 */
@@ -196,12 +294,14 @@ internal class ColorOsAppCatalog(
         }
     }
 
-    private fun toEntry(info: LauncherActivityInfo): RadialEntry? =
+    private fun toAppCandidate(info: LauncherActivityInfo): CandidateItem? =
         try {
-            RadialEntry(
-                target = info.componentName.toTarget(),
+            val target = info.componentName.toTarget()
+            CandidateItem(
+                target = target,
                 label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName },
-                icon = info.getIcon(context.resources.displayMetrics.densityDpi).toBitmap(),
+                activityInfo = info,
+                sidebarEntry = null,
             )
         } catch (_: RuntimeException) {
             null

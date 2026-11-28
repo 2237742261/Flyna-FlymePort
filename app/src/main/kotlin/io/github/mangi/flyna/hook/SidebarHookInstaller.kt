@@ -27,6 +27,7 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
     private var endpoint: ColorOsAllAppsEndpoint? = null
 
     private var visualTarget: ColorOsSidebarVisualTarget? = null
+    @Volatile private var visualTargetPending = false
     private val resolutionStarted = AtomicBoolean(false)
 
     fun install(loader: ClassLoader, applicationInfo: ApplicationInfo) {
@@ -51,7 +52,9 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
                     val intent = chain.getArg(0) as? Intent
                     if (service != null && intent?.action == ColorOsSidebarTarget.BIND_ACTION) {
                         if (endpoint == null && ColorOsSidebarTarget.supportedUid(service) == Process.myUid()) {
-                            endpoint = ColorOsAllAppsEndpoint(service, loader, configuration, { visualTarget }, ::log)
+                            endpoint = ColorOsAllAppsEndpoint(
+                                service, loader, configuration, { visualTarget }, { visualTargetPending }, ::log,
+                            )
                         }
                         endpoint?.takeIf { it.service === service }?.binder ?: original
                     } else if (service != null && intent?.action == SidebarEntryProtocol.BIND_ACTION) {
@@ -111,6 +114,7 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
 
     private fun resolveVisualTarget(loader: ClassLoader, info: ApplicationInfo) {
         if (!resolutionStarted.compareAndSet(false, true)) return
+        visualTargetPending = true
         val handler = Handler(Looper.getMainLooper())
         val finished = AtomicBoolean(false)
         val executor = Executors.newSingleThreadExecutor { task ->
@@ -118,6 +122,7 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
         }
         val timeout = Runnable {
             if (finished.compareAndSet(false, true)) {
+                visualTargetPending = false
                 executor.shutdownNow()
                 log(Log.WARN, "SIDEBAR_DEX_RESOLUTION_TIMEOUT", null)
             }
@@ -132,6 +137,7 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
                     if (finished.compareAndSet(false, true)) {
                         handler.removeCallbacks(timeout)
                         visualTarget = target
+                        visualTargetPending = false
                     }
                 }
             } catch (exception: ReflectiveOperationException) {
@@ -145,6 +151,7 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
             } finally {
                 handler.post {
                     if (finished.compareAndSet(false, true)) handler.removeCallbacks(timeout)
+                    visualTargetPending = false
                 }
             }
         }

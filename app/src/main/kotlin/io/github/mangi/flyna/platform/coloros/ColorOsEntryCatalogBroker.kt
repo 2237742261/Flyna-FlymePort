@@ -31,6 +31,12 @@ internal class ColorOsEntryCatalogBroker(
     private var launching = false
     private var registered = false
     private var lastRequestAt = -1_000L
+    private var backgroundRetryPending = false
+    private var backgroundRetryCount = 0
+    private val backgroundRetry = Runnable {
+        backgroundRetryPending = false
+        startRefresh()
+    }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != SidebarEntryProtocol.CATALOG_ACTION || sentFromPackage != SidebarEntryProtocol.MODULE_PACKAGE || sentFromUid < 0) return
@@ -77,10 +83,18 @@ internal class ColorOsEntryCatalogBroker(
     }
 
     fun refresh(onComplete: ((List<SelectableEntry>?) -> Unit)? = null) {
+        handler.removeCallbacks(backgroundRetry)
+        backgroundRetryPending = false
         if (onComplete != null) {
             if (callbacks.size >= 2) { onComplete(null); return }
             callbacks += onComplete
+        } else {
+            backgroundRetryCount = 0
         }
+        startRefresh()
+    }
+
+    private fun startRefresh() {
         if (refreshing) return
         refreshing = true
         if (!connection.request { entries, _ -> publish(entries) }) publish(null)
@@ -97,19 +111,39 @@ internal class ColorOsEntryCatalogBroker(
 
     fun cancelLaunch() { if (launching) connection.cancel() }
 
-    fun cancel() = connection.cancel()
+    fun cancel() {
+        handler.removeCallbacks(backgroundRetry)
+        backgroundRetryPending = false
+        backgroundRetryCount = 0
+        connection.cancel()
+    }
 
     fun invalidate() {
+        handler.removeCallbacks(backgroundRetry)
+        backgroundRetryPending = false
+        backgroundRetryCount = 0
         connection.cancel()
         onCatalog(emptyList())
     }
 
     private fun publish(entries: List<SelectableEntry>?) {
         refreshing = false
-        if (entries != null) onCatalog(entries)
+        if (entries != null) {
+            backgroundRetryCount = 0
+            onCatalog(entries)
+        } else if (callbacks.isEmpty() && backgroundRetryCount < MAX_BACKGROUND_RETRIES && !backgroundRetryPending) {
+            backgroundRetryCount++
+            backgroundRetryPending = true
+            handler.postDelayed(backgroundRetry, BACKGROUND_RETRY_DELAY_MS)
+        }
         val pending = callbacks.toList()
         callbacks.clear()
         pending.forEach { it(entries) }
+    }
+
+    private companion object {
+        const val MAX_BACKGROUND_RETRIES = 2
+        const val BACKGROUND_RETRY_DELAY_MS = 1_500L
     }
 
     private fun sendCatalog(reply: Messenger, id: String, deadline: Long, entries: List<SelectableEntry>?) {

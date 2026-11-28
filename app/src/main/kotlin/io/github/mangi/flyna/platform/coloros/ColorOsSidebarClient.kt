@@ -100,18 +100,20 @@ internal class ColorOsSidebarClient(
             handler.post { apply(request, request.session.abort(request.session.id)) }
             return
         }
-        if (uid == null ||
-            Settings.Secure.getInt(userContext.contentResolver, "edge_panel_toggle", -1) != 1
-        ) {
+        if (uid == null) {
             handler.post { apply(request, request.session.cleaned(request.session.id)) }
             return
         }
         request.targetUid = uid
         if (!request.active.get() || SystemClock.uptimeMillis() >= request.session.deadline) return
-        // 让常驻端按 NONE 任务绑定 UI 并注册数据回调；单独创建 UIService 不会完成这次握手。
-        val provider = userContext.contentResolver.acquireUnstableContentProviderClient(ColorOsSidebarTarget.PROVIDER_AUTHORITY)
-            ?: throw IllegalStateException("SIDEBAR_PREPARE_PROVIDER_UNAVAILABLE")
-        provider.use { it.call(ColorOsSidebarTarget.PREPARE_METHOD, null, null) }
+        if (Settings.Secure.getInt(userContext.contentResolver, "edge_panel_toggle", -1) == 1) {
+            // 系统侧边栏开启时优先同步常驻端握手，关闭或不可用时直接绑定 UI 服务。
+            try {
+                userContext.contentResolver.acquireUnstableContentProviderClient(ColorOsSidebarTarget.PROVIDER_AUTHORITY)
+                    ?.use { it.call(ColorOsSidebarTarget.PREPARE_METHOD, null, null) }
+            } catch (_: RuntimeException) {
+            }
+        }
         if (!request.active.get() || SystemClock.uptimeMillis() >= request.session.deadline) return
         val intent = Intent(ColorOsSidebarTarget.BIND_ACTION).setComponent(COMPONENT).setIdentifier(request.session.id)
         val bound = userContext.bindService(intent, Context.BIND_AUTO_CREATE, { task -> handler.post(task) }, request.connection)

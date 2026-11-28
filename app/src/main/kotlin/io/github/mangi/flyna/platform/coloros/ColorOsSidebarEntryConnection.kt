@@ -55,7 +55,6 @@ internal class ColorOsSidebarEntryConnection(
             request.userContext = userContext
             val uid = ColorOsSidebarTarget.supportedUid(userContext)
             if (uid == null || userContext.getSystemService(UserManager::class.java)?.isUserForeground != true ||
-                Settings.Secure.getInt(userContext.contentResolver, "edge_panel_toggle", -1) != 1 ||
                 (target != null && target.userId != userId)
             ) {
                 handler.post { finish(request) }
@@ -63,9 +62,14 @@ internal class ColorOsSidebarEntryConnection(
             }
             request.uid = uid
             if (!request.active.get()) return@work
-            val provider = userContext.contentResolver.acquireUnstableContentProviderClient(ColorOsSidebarTarget.PROVIDER_AUTHORITY)
-                ?: throw IllegalStateException("SIDEBAR_ENTRY_PROVIDER_UNAVAILABLE")
-            provider.use { it.call(ColorOsSidebarTarget.PREPARE_METHOD, null, null) }
+            if (Settings.Secure.getInt(userContext.contentResolver, "edge_panel_toggle", -1) == 1) {
+                // 系统侧边栏开启时顺带唤醒常驻端，关闭或不可用时直接绑定 UI 服务。
+                try {
+                    userContext.contentResolver.acquireUnstableContentProviderClient(ColorOsSidebarTarget.PROVIDER_AUTHORITY)
+                        ?.use { it.call(ColorOsSidebarTarget.PREPARE_METHOD, null, null) }
+                } catch (_: RuntimeException) {
+                }
+            }
             if (!request.active.get()) return@work
             val intent = Intent(SidebarEntryProtocol.BIND_ACTION).setComponent(COMPONENT).setIdentifier(request.id)
             request.bound.set(userContext.bindService(intent, Context.BIND_AUTO_CREATE, { action -> handler.post(action) }, request.connection))

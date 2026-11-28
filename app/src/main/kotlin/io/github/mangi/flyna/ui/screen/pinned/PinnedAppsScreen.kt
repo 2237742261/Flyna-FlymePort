@@ -108,14 +108,14 @@ internal fun PinnedAppsScreen(
     apps: List<SelectableEntry>,
     sidebarCatalog: SidebarCatalogState,
     bottomPadding: Dp = 0.dp,
-    onRefreshCatalog: () -> Unit,
+    onRefreshCatalog: (Boolean) -> Unit,
     onCancelCatalog: () -> Unit,
     onPinnedTargetsChange: (List<PinnedTarget>) -> Unit,
 ) {
     val refreshCatalog by rememberUpdatedState(onRefreshCatalog)
     val cancelCatalog by rememberUpdatedState(onCancelCatalog)
     LifecycleResumeEffect(state.canChangeSettings) {
-        if (state.canChangeSettings) refreshCatalog()
+        if (state.canChangeSettings) refreshCatalog(false)
         onPauseOrDispose { cancelCatalog() }
     }
 
@@ -275,7 +275,7 @@ internal fun PinnedAppsScreen(
                     SidebarStatusCard(
                         status = sidebarCatalog.status,
                         canRetry = state.canChangeSettings && sidebarCatalog.status != SidebarCatalogStatus.Loading,
-                        onRetry = onRefreshCatalog,
+                        onRetry = { refreshCatalog(true) },
                         modifier = Modifier
                             .padding(horizontal = 12.dp)
                             .padding(bottom = 12.dp),

@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
-import android.os.IInterface
 import android.os.UserHandle
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
@@ -47,11 +46,9 @@ internal class ColorOsSidebarEntries(private val context: Context, loader: Class
     private val handlerClass = loader.loadClass(ColorOsAllAppsContent.HANDLER_CLASS)
     private val handler = handlerClass.getField("INSTANCE").get(null)
     private val getMain = handlerClass.getMethod("getMPanelMainView")
-    private val getResident = handlerClass.getMethod("getMResidentProcessHandler")
     private val getState = getMain.returnType.getMethod("getMState")
 
-    fun ready(): Boolean = active.call(null) != null && getMain.call(handler) != null &&
-        (getResident.call(handler) as? IInterface)?.asBinder()?.isBinderAlive == true
+    fun ready(): Boolean = active.call(null) != null && getMain.call(handler) != null
 
     fun sidebarHidden(): Boolean = getMain.call(handler)?.let { (getState.call(it) as? Enum<*>)?.name } == "FLOAT_BAR_SHOWING"
 

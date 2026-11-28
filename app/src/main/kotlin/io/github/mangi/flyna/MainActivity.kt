@@ -57,6 +57,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    viewModel.frameworkState.collect { framework ->
+                        if (framework.canChangeSettings &&
+                            viewModel.sidebarCatalog.value.status == io.github.mangi.flyna.apps.SidebarCatalogStatus.Idle
+                        ) {
+                            viewModel.refreshSidebarCatalog(force = false)
+                        }
+                    }
+                }
+                launch {
                     viewModel.themeConfig.collect { config ->
                         syncNightMode(config)
                         updateEdgeToEdge(config)
@@ -95,7 +104,7 @@ class MainActivity : ComponentActivity() {
                     sidebarCatalog = sidebarCatalog,
                     onNavRailExpandedChange = viewModel::setNavRailExpanded,
                     onThemeConfigChange = viewModel::updateThemeConfig,
-                    onRefreshCatalog = viewModel::refreshSidebarCatalog,
+                    onRefreshCatalog = { force -> viewModel.refreshSidebarCatalog(force) },
                     onCancelCatalog = viewModel::cancelSidebarCatalog,
                     onModuleEnabledChange = viewModel::setModuleEnabled,
                     onCornerSidesChange = viewModel::setCornerSides,
