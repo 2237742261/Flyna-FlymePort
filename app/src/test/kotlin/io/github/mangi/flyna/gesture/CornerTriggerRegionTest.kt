@@ -218,4 +218,15 @@ class CornerTriggerRegionTest {
         assertTrue(contour.outerCornerAngleOffset * 2f < contour.sweepAngle)
         assertTrue(contour.innerCornerAngleOffset * 2f < contour.sweepAngle)
     }
+
+    @Test
+    fun previewContourClampsFilletSmoothlyInsteadOfSnappingToSharpCorner() {
+        val arc = CornerArc(160f, 2800f, 160f)
+        val narrowAndThick = arc.band(CornerSide.Right, thickness = 90f, arcLength = 72f)
+        val contour = requireNotNull(CornerBandContour.from(narrowAndThick, scale = 1f, origin = Offset.Zero))
+        assertTrue(contour.hasRoundedCorners)
+        assertTrue(contour.filletRadius > 0f)
+        assertTrue(contour.outerCornerAngleOffset * 2f < contour.sweepAngle)
+        assertTrue(contour.innerCornerAngleOffset * 2f < contour.sweepAngle)
+    }
 }

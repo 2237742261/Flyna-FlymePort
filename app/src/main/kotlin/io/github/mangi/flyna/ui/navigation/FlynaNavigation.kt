@@ -1,6 +1,7 @@
 package io.github.mangi.flyna.ui.navigation
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -41,9 +46,13 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.flyna.R
 import io.github.mangi.flyna.apps.SelectableEntry
 import io.github.mangi.flyna.apps.SidebarCatalogState
+import io.github.mangi.flyna.config.ModulePreferences
 import io.github.mangi.flyna.config.OutsideTapCloseMode
 import io.github.mangi.flyna.config.PinnedTarget
 import io.github.mangi.flyna.framework.FrameworkConnectionState
+import io.github.mangi.flyna.platform.DisplayCornerGeometry
+import io.github.mangi.flyna.ui.component.CornerTriggerPreview
+import io.github.mangi.flyna.ui.component.CornerTriggerPreviewState
 import io.github.mangi.flyna.ui.component.LocalTopAppBarCenterObstructionStart
 import io.github.mangi.flyna.ui.component.LocalTopAppBarTitleAlpha
 import io.github.mangi.flyna.ui.component.LocalTopBarStartInset
@@ -67,6 +76,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
@@ -336,6 +346,39 @@ private fun MainTabHost(
     onImportBackup: () -> Unit,
     onNavigateAbout: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val cornerGeometry = remember(context, configuration) {
+        DisplayCornerGeometry.read(
+            context,
+            ModulePreferences.DEFAULT_CORNER_ARC_LENGTH_DP,
+            ModulePreferences.DEFAULT_CORNER_ARC_WIDTH_DP,
+        )
+    }
+    val pixelsPerDp =
+        cornerGeometry?.let { it.thickness / ModulePreferences.DEFAULT_CORNER_ARC_WIDTH_DP }
+            ?: LocalDensity.current.density
+    val arcLengthRange = remember(cornerGeometry, pixelsPerDp) {
+        val maxDp = cornerGeometry?.maxArcLengthDp(pixelsPerDp) ?: ModulePreferences.MAX_CORNER_ARC_LENGTH_DP
+        ModulePreferences.MIN_CORNER_ARC_LENGTH_DP..maxDp
+    }
+    val previewState = remember {
+        CornerTriggerPreviewState(
+            initialLengthDp = state.settings.cornerArcLengthDp.coerceIn(arcLengthRange),
+            initialWidthDp = state.settings.cornerArcWidthDp,
+        )
+    }
+    previewState.syncConfirmed(
+        confirmedLengthDp = state.settings.cornerArcLengthDp.coerceIn(arcLengthRange),
+        confirmedWidthDp = state.settings.cornerArcWidthDp,
+    )
+    val featuresEnabled = state.canChangeSettings && state.settings.enabled
+    LaunchedEffect(mainPagerState.selectedPage, featuresEnabled) {
+        if (mainPagerState.selectedPage != PAGE_SETTINGS || !featuresEnabled) {
+            previewState.dismiss()
+        }
+    }
+
     val pagerFlingBehavior = PagerDefaults.flingBehavior(
         state = mainPagerState.pagerState,
         snapAnimationSpec = PagerNavigationSpringSpec,
@@ -379,6 +422,8 @@ private fun MainTabHost(
                 else -> SettingsScreen(
                     state = state,
                     themeConfig = themeConfig,
+                    previewState = previewState,
+                    arcLengthRange = arcLengthRange,
                     bottomPadding = bottomPadding,
                     onCornerSidesChange = onCornerSidesChange,
                     onCornerArcLengthChange = onCornerArcLengthChange,
@@ -396,33 +441,47 @@ private fun MainTabHost(
         }
     }
 
-    if (useNavigationRail) {
-        val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        pagerContent(Modifier.fillMaxSize(), bottomInset)
-    } else {
-        val bottomBarBackdrop = rememberBlurBackdrop(themeConfig.blurEnabled)
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            popupHost = {},
-            bottomBar = {
-                GlassNavigationBar(
-                    items = glassNavItems,
-                    selectedIndex = mainPagerState.selectedPage,
-                    onSelect = { mainPagerState.animateToPage(it) },
-                    backdrop = bottomBarBackdrop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                )
-            },
-        ) { padding ->
-            pagerContent(
-                Modifier
-                    .fillMaxSize()
-                    .captureBackdrop(bottomBarBackdrop),
-                padding.calculateBottomPadding(),
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (useNavigationRail) {
+            val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            pagerContent(Modifier.fillMaxSize(), bottomInset)
+        } else {
+            val bottomBarBackdrop = rememberBlurBackdrop(themeConfig.blurEnabled)
+            val navBarAlphaState = animateFloatAsState(
+                targetValue = if (previewState.isActive) 0.15f else 1f,
+                animationSpec = folmeSpring(damping = 1f, response = 0.25f),
+                label = "navBarPreviewAlpha",
             )
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                popupHost = {},
+                bottomBar = {
+                    GlassNavigationBar(
+                        items = glassNavItems,
+                        selectedIndex = mainPagerState.selectedPage,
+                        onSelect = { mainPagerState.animateToPage(it) },
+                        backdrop = bottomBarBackdrop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .graphicsLayer { alpha = navBarAlphaState.value },
+                    )
+                },
+            ) { padding ->
+                pagerContent(
+                    Modifier
+                        .fillMaxSize()
+                        .captureBackdrop(bottomBarBackdrop),
+                    padding.calculateBottomPadding(),
+                )
+            }
         }
+        CornerTriggerPreview(
+            state = previewState,
+            geometry = cornerGeometry,
+            leftEnabled = state.settings.leftCornerEnabled,
+            rightEnabled = state.settings.rightCornerEnabled,
+        )
     }
 }
 

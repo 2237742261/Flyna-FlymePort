@@ -9,10 +9,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -21,7 +23,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -31,16 +32,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.flyna.config.ModulePreferences
-import io.github.mangi.flyna.gesture.CornerArc
 import io.github.mangi.flyna.gesture.CornerArcBand
 import io.github.mangi.flyna.gesture.CornerSide
 import io.github.mangi.flyna.gesture.CornerTriggerRegion
 import io.github.mangi.flyna.ui.theme.LocalAppDarkMode
 import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -55,9 +58,9 @@ internal class CornerTriggerPreviewState(
     initialLengthDp: Int,
     initialWidthDp: Int,
 ) {
-    var lengthDp by mutableIntStateOf(initialLengthDp)
+    var lengthDp by mutableFloatStateOf(initialLengthDp.toFloat())
         private set
-    var widthDp by mutableIntStateOf(initialWidthDp)
+    var widthDp by mutableFloatStateOf(initialWidthDp.toFloat())
         private set
     var activeDimension by mutableStateOf<CornerPreviewDimension?>(null)
         private set
@@ -72,17 +75,11 @@ internal class CornerTriggerPreviewState(
         get() = isAdjustingLength || isAdjustingWidth
 
     fun syncConfirmed(confirmedLengthDp: Int, confirmedWidthDp: Int) {
-        if (!isAdjustingLength) lengthDp = confirmedLengthDp
-        if (!isAdjustingWidth) widthDp = confirmedWidthDp
+        if (!isAdjustingLength) lengthDp = confirmedLengthDp.toFloat()
+        if (!isAdjustingWidth) widthDp = confirmedWidthDp.toFloat()
     }
 
-    fun startLengthPreview(draftDp: Int) {
-        lengthDp = draftDp
-        activeDimension = CornerPreviewDimension.Length
-        isAdjustingLength = true
-    }
-
-    fun updateLengthPreview(draftDp: Int) {
+    fun updateLengthPreview(draftDp: Float) {
         lengthDp = draftDp
         activeDimension = CornerPreviewDimension.Length
         isAdjustingLength = true
@@ -98,13 +95,7 @@ internal class CornerTriggerPreviewState(
         }
     }
 
-    fun startWidthPreview(draftDp: Int) {
-        widthDp = draftDp
-        activeDimension = CornerPreviewDimension.Width
-        isAdjustingWidth = true
-    }
-
-    fun updateWidthPreview(draftDp: Int) {
+    fun updateWidthPreview(draftDp: Float) {
         widthDp = draftDp
         activeDimension = CornerPreviewDimension.Width
         isAdjustingWidth = true
@@ -159,15 +150,34 @@ internal data class CornerBandContour(
             val centerY = origin.y + band.centerY * scale
             val midRadius = (outerRadius + innerRadius) * 0.5f
             val arcSpanPx = midRadius * Math.toRadians(sweepAngle.toDouble()).toFloat()
+            val maxAlphaDeg = ((sweepAngle - 0.5f) * 0.48f).coerceAtLeast(0f)
+            if (maxAlphaDeg <= 0.1f || innerRadius <= 1f) {
+                return CornerBandContour(
+                    centerX = centerX,
+                    centerY = centerY,
+                    innerRadius = innerRadius,
+                    outerRadius = outerRadius,
+                    startAngle = band.startAngle,
+                    sweepAngle = sweepAngle,
+                    filletRadius = 0f,
+                    outerCornerAngleOffset = 0f,
+                    innerCornerAngleOffset = 0f,
+                    side = band.side,
+                    extensionLength = band.extensionLength * scale,
+                )
+            }
+            val sinMaxAlpha = sin(Math.toRadians(maxAlphaDeg.coerceAtMost(85f).toDouble())).toFloat()
             val candidateFillet =
                 minOf(
                     thickness * 0.44f,
                     arcSpanPx * 0.26f,
                     innerRadius * 0.42f,
+                    innerRadius * (sinMaxAlpha / (1f - sinMaxAlpha)),
+                    outerRadius * (sinMaxAlpha / (1f + sinMaxAlpha)),
                 )
             val outerOrbit = outerRadius - candidateFillet
             val innerOrbit = innerRadius + candidateFillet
-            if (candidateFillet <= 0.5f || innerRadius <= 1f || outerOrbit <= innerOrbit) {
+            if (candidateFillet <= 0.5f || outerOrbit <= innerOrbit) {
                 return CornerBandContour(
                     centerX = centerX,
                     centerY = centerY,
@@ -186,21 +196,6 @@ internal data class CornerBandContour(
                 Math.toDegrees(asin((candidateFillet / outerOrbit).coerceIn(0f, 0.999f).toDouble())).toFloat()
             val alphaIn =
                 Math.toDegrees(asin((candidateFillet / innerOrbit).coerceIn(0f, 0.999f).toDouble())).toFloat()
-            if (alphaOut * 2f >= sweepAngle - 0.4f || alphaIn * 2f >= sweepAngle - 0.4f) {
-                return CornerBandContour(
-                    centerX = centerX,
-                    centerY = centerY,
-                    innerRadius = innerRadius,
-                    outerRadius = outerRadius,
-                    startAngle = band.startAngle,
-                    sweepAngle = sweepAngle,
-                    filletRadius = 0f,
-                    outerCornerAngleOffset = 0f,
-                    innerCornerAngleOffset = 0f,
-                    side = band.side,
-                    extensionLength = band.extensionLength * scale,
-                )
-            }
             return CornerBandContour(
                 centerX = centerX,
                 centerY = centerY,
@@ -233,13 +228,10 @@ internal fun CornerTriggerPreview(
     val isDark = LocalAppDarkMode.current
 
     val visibility = remember { Animatable(0f) }
-    val animatedLengthDp = remember { Animatable(state.lengthDp.toFloat()) }
-    val animatedWidthDp = remember { Animatable(state.widthDp.toFloat()) }
-    val lengthFocus = remember { Animatable(0f) }
-    val widthFocus = remember { Animatable(0f) }
-    val trackPath = remember { Path() }
+    val animatedLengthDp = remember { Animatable(state.lengthDp) }
+    val animatedWidthDp = remember { Animatable(state.widthDp) }
+    val activeFocus = remember { Animatable(0f) }
     val activePath = remember { Path() }
-    val capAccentPath = remember { Path() }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -252,22 +244,17 @@ internal fun CornerTriggerPreview(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 显隐与维度焦点独立于数值步进协程，确保按下滑块即刻浮现、拖动途中不被打断。
-    LaunchedEffect(state.isActive, state.releaseGeneration, state.activeDimension) {
+    LaunchedEffect(state.isActive, state.releaseGeneration) {
         val animationsEnabled = ValueAnimator.areAnimatorsEnabled()
-        val targetLengthFocus =
-            if (state.isActive && state.activeDimension == CornerPreviewDimension.Length) 1f else 0f
-        val targetWidthFocus =
-            if (state.isActive && state.activeDimension == CornerPreviewDimension.Width) 1f else 0f
+        val targetFocus = if (state.isActive) 1f else 0f
 
         if (state.isActive) {
             if (visibility.value <= VISIBILITY_STOP_THRESHOLD) {
-                animatedLengthDp.snapTo(state.lengthDp.toFloat())
-                animatedWidthDp.snapTo(state.widthDp.toFloat())
+                animatedLengthDp.snapTo(state.lengthDp)
+                animatedWidthDp.snapTo(state.widthDp)
             }
             if (!animationsEnabled) {
-                lengthFocus.snapTo(targetLengthFocus)
-                widthFocus.snapTo(targetWidthFocus)
+                activeFocus.snapTo(targetFocus)
                 visibility.snapTo(1f)
                 return@LaunchedEffect
             }
@@ -279,39 +266,25 @@ internal fun CornerTriggerPreview(
                     )
                 }
                 launch {
-                    lengthFocus.animateTo(
-                        targetValue = targetLengthFocus,
-                        animationSpec = folmeSpring(damping = FOCUS_DAMPING, response = FOCUS_RESPONSE),
-                    )
-                }
-                launch {
-                    widthFocus.animateTo(
-                        targetValue = targetWidthFocus,
+                    activeFocus.animateTo(
+                        targetValue = targetFocus,
                         animationSpec = folmeSpring(damping = FOCUS_DAMPING, response = FOCUS_RESPONSE),
                     )
                 }
             }
         } else if (state.releaseGeneration == 0) {
             visibility.snapTo(0f)
-            lengthFocus.snapTo(0f)
-            widthFocus.snapTo(0f)
+            activeFocus.snapTo(0f)
         } else {
             delay(RELEASE_HOLD_MILLIS)
             if (!animationsEnabled) {
-                lengthFocus.snapTo(0f)
-                widthFocus.snapTo(0f)
+                activeFocus.snapTo(0f)
                 visibility.snapTo(0f)
                 return@LaunchedEffect
             }
             coroutineScope {
                 launch {
-                    lengthFocus.animateTo(
-                        targetValue = 0f,
-                        animationSpec = folmeSpring(damping = 1f, response = EXIT_RESPONSE),
-                    )
-                }
-                launch {
-                    widthFocus.animateTo(
+                    activeFocus.animateTo(
                         targetValue = 0f,
                         animationSpec = folmeSpring(damping = 1f, response = EXIT_RESPONSE),
                     )
@@ -329,27 +302,38 @@ internal fun CornerTriggerPreview(
         }
     }
 
-    LaunchedEffect(state.lengthDp) {
-        val target = state.lengthDp.toFloat()
-        if (!ValueAnimator.areAnimatorsEnabled() || visibility.value <= VISIBILITY_STOP_THRESHOLD) {
-            animatedLengthDp.snapTo(target)
-        } else {
-            animatedLengthDp.animateTo(
-                targetValue = target,
-                animationSpec = folmeSpring(damping = VALUE_DAMPING, response = VALUE_RESPONSE),
-            )
-        }
-    }
-
-    LaunchedEffect(state.widthDp) {
-        val target = state.widthDp.toFloat()
-        if (!ValueAnimator.areAnimatorsEnabled() || visibility.value <= VISIBILITY_STOP_THRESHOLD) {
-            animatedWidthDp.snapTo(target)
-        } else {
-            animatedWidthDp.animateTo(
-                targetValue = target,
-                animationSpec = folmeSpring(damping = VALUE_DAMPING, response = VALUE_RESPONSE),
-            )
+    LaunchedEffect(state) {
+        coroutineScope {
+            launch {
+                snapshotFlow { state.lengthDp }.collectLatest { target ->
+                    if (!ValueAnimator.areAnimatorsEnabled() ||
+                        state.isAdjustingLength ||
+                        visibility.value <= VISIBILITY_STOP_THRESHOLD
+                    ) {
+                        animatedLengthDp.snapTo(target)
+                    } else {
+                        animatedLengthDp.animateTo(
+                            targetValue = target,
+                            animationSpec = folmeSpring(damping = VALUE_DAMPING, response = VALUE_RESPONSE),
+                        )
+                    }
+                }
+            }
+            launch {
+                snapshotFlow { state.widthDp }.collectLatest { target ->
+                    if (!ValueAnimator.areAnimatorsEnabled() ||
+                        state.isAdjustingWidth ||
+                        visibility.value <= VISIBILITY_STOP_THRESHOLD
+                    ) {
+                        animatedWidthDp.snapTo(target)
+                    } else {
+                        animatedWidthDp.animateTo(
+                            targetValue = target,
+                            animationSpec = folmeSpring(damping = VALUE_DAMPING, response = VALUE_RESPONSE),
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -366,8 +350,7 @@ internal fun CornerTriggerPreview(
                 y = size.height - geometry.displayHeight * scale,
             )
 
-        val currentLengthFocus = lengthFocus.value.coerceIn(0f, 1f)
-        val currentWidthFocus = widthFocus.value.coerceIn(0f, 1f)
+        val currentFocus = activeFocus.value.coerceIn(0f, 1f)
 
         // 入场与退场时沿屏幕边缘向内轻微舒展与收拢，避免生硬闪烁。
         val radialPresence = 0.78f + 0.22f * currentVisibility
@@ -384,144 +367,74 @@ internal fun CornerTriggerPreview(
             ) * pixelsPerDp * sweepPresence).coerceAtLeast(1f)
 
         drawCornerBand(
-            arc = geometry.left,
             side = CornerSide.Left,
             enabled = leftEnabled,
-            thicknessPx = thicknessPx,
             activeBand = geometry.band(CornerSide.Left, thicknessPx, arcLengthPx),
             scale = scale,
             origin = origin,
             visibility = currentVisibility,
-            lengthFocus = currentLengthFocus,
-            widthFocus = currentWidthFocus,
+            activeFocus = currentFocus,
             primaryColor = primaryColor,
             neutralColor = neutralColor,
             isDark = isDark,
-            trackPath = trackPath,
             activePath = activePath,
-            capAccentPath = capAccentPath,
         )
         drawCornerBand(
-            arc = geometry.right,
             side = CornerSide.Right,
             enabled = rightEnabled,
-            thicknessPx = thicknessPx,
             activeBand = geometry.band(CornerSide.Right, thicknessPx, arcLengthPx),
             scale = scale,
             origin = origin,
             visibility = currentVisibility,
-            lengthFocus = currentLengthFocus,
-            widthFocus = currentWidthFocus,
+            activeFocus = currentFocus,
             primaryColor = primaryColor,
             neutralColor = neutralColor,
             isDark = isDark,
-            trackPath = trackPath,
             activePath = activePath,
-            capAccentPath = capAccentPath,
         )
     }
 }
 
 private fun DrawScope.drawCornerBand(
-    arc: CornerArc?,
     side: CornerSide,
     enabled: Boolean,
-    thicknessPx: Float,
     activeBand: CornerArcBand?,
     scale: Float,
     origin: Offset,
     visibility: Float,
-    lengthFocus: Float,
-    widthFocus: Float,
+    activeFocus: Float,
     primaryColor: Color,
     neutralColor: Color,
     isDark: Boolean,
-    trackPath: Path,
     activePath: Path,
-    capAccentPath: Path,
 ) {
-    if (arc == null || activeBand == null) return
-    val fullBand = arc.band(side, thicknessPx, arc.quarterArcLength)
-    val trackContour = CornerBandContour.from(fullBand, scale, origin) ?: return
+    if (activeBand == null) return
     val activeContour = CornerBandContour.from(activeBand, scale, origin) ?: return
 
     val baseTone = if (enabled) primaryColor else neutralColor
     val center = Offset(activeContour.centerX, activeContour.centerY)
 
-    // 1. 全圆角基准底轨：克制标示整个 90° 物理圆角的可调边界。
-    populateRoundedBandPath(trackPath, trackContour)
-    val trackFillAlpha =
-        if (enabled) {
-            ((if (isDark) 0.08f else 0.055f) + 0.035f * lengthFocus) * visibility
-        } else {
-            (if (isDark) 0.05f else 0.035f) * visibility
-        }
-    val trackStrokeAlpha =
-        if (enabled) {
-            ((if (isDark) 0.16f else 0.12f) + 0.07f * lengthFocus) * visibility
-        } else {
-            0.08f * visibility
-        }
-    drawPath(path = trackPath, color = baseTone.copy(alpha = trackFillAlpha))
-    drawPath(
-        path = trackPath,
-        color = baseTone.copy(alpha = trackStrokeAlpha),
-        style = Stroke(width = 1.dp.toPx()),
-    )
-
-    // 2. 内侧环境柔光：消除弧带与背景卡片之间的生硬割裂。
-    if (enabled) {
-        val glowSpread = (10.dp.toPx() * (0.85f + 0.30f * widthFocus)).coerceAtMost(activeContour.innerRadius * 0.45f)
-        val glowInnerRadius = (activeContour.innerRadius - glowSpread).coerceAtLeast(1f)
-        val glowMidRadius = (activeContour.innerRadius + glowInnerRadius) * 0.5f
-        val glowWidth = activeContour.innerRadius - glowInnerRadius
-        if (glowWidth > 0.5f && activeContour.outerRadius > glowInnerRadius) {
-            val glowInnerStop = (glowInnerRadius / activeContour.outerRadius).coerceIn(0f, 0.98f)
-            val glowEdgeStop = (activeContour.innerRadius / activeContour.outerRadius).coerceIn(glowInnerStop + 0.01f, 1f)
-            val glowAlpha = ((if (isDark) 0.14f else 0.10f) + 0.06f * widthFocus) * visibility
-            val glowInset = activeContour.innerCornerAngleOffset.coerceAtMost(activeContour.sweepAngle * 0.45f)
-            val glowSweep = (activeContour.sweepAngle - glowInset * 2f).coerceAtLeast(0.5f)
-            drawArc(
-                brush =
-                    Brush.radialGradient(
-                        0f to Color.Transparent,
-                        glowInnerStop to Color.Transparent,
-                        glowEdgeStop to primaryColor.copy(alpha = glowAlpha),
-                        1f to Color.Transparent,
-                        center = center,
-                        radius = activeContour.outerRadius,
-                    ),
-                startAngle = activeContour.startAngle + glowInset,
-                sweepAngle = glowSweep,
-                useCenter = false,
-                topLeft = Offset(center.x - glowMidRadius, center.y - glowMidRadius),
-                size = Size(glowMidRadius * 2f, glowMidRadius * 2f),
-                style = Stroke(width = glowWidth, cap = StrokeCap.Round),
-            )
-        }
-    }
-
-    // 3. 弧带主体：由外沿向内沿递减的径向渐变，呈现轻透的玻璃层次感。
+    // 单层玻璃光带：靠屏幕外沿较实、向内侧柔和过渡，仅保留一道轻细边缘高光。
     populateRoundedBandPath(activePath, activeContour)
     val innerStop = (activeContour.innerRadius / activeContour.outerRadius).coerceIn(0f, 0.98f)
     val midStop = ((innerStop + 1f) * 0.5f).coerceIn(innerStop + 0.01f, 0.99f)
     val innerAlpha =
         if (enabled) {
-            ((if (isDark) 0.22f else 0.17f) + 0.05f * widthFocus) * visibility
+            ((if (isDark) 0.18f else 0.13f) + 0.03f * activeFocus) * visibility
         } else {
-            0.06f * visibility
+            0.04f * visibility
         }
     val midAlpha =
         if (enabled) {
-            ((if (isDark) 0.36f else 0.30f) + 0.04f * lengthFocus) * visibility
+            ((if (isDark) 0.34f else 0.27f) + 0.04f * activeFocus) * visibility
         } else {
-            0.09f * visibility
+            0.08f * visibility
         }
     val outerAlpha =
         if (enabled) {
-            ((if (isDark) 0.52f else 0.44f) + 0.05f * lengthFocus) * visibility
+            ((if (isDark) 0.50f else 0.42f) + 0.05f * activeFocus) * visibility
         } else {
-            0.13f * visibility
+            0.12f * visibility
         }
     val arcFill = Brush.radialGradient(
         0f to Color.Transparent,
@@ -575,61 +488,12 @@ private fun DrawScope.drawCornerBand(
         }
     }
 
-    // 4. 连续细线包边：勾勒平滑切角轮廓。
-    val contourAlpha = (if (enabled) (if (isDark) 0.56f else 0.48f) else 0.16f) * visibility
+    val rimAlpha = (if (enabled) (if (isDark) 0.52f else 0.44f) + 0.08f * activeFocus else 0.16f) * visibility
     drawPath(
         path = activePath,
-        color = baseTone.copy(alpha = contourAlpha),
-        style = Stroke(width = 1.1.dp.toPx()),
+        color = baseTone.copy(alpha = rimAlpha),
+        style = Stroke(width = 0.85.dp.toPx()),
     )
-
-    if (!enabled) return
-
-    // 5. 维度感知高光：调整弧宽时强化内沿边界弦线，调整弧长时点亮两端圆弧切角。
-    val innerInset = if (activeContour.extensionLength > 0f) 0f else activeContour.innerCornerAngleOffset
-    val innerArcSweep = (activeContour.sweepAngle - innerInset * 2f).coerceAtLeast(0f)
-    if (innerArcSweep > 0.5f) {
-        val innerHighlightAlpha = (0.58f + 0.34f * widthFocus) * visibility
-        val innerHighlightWidth = (1.3f + 0.55f * widthFocus).dp.toPx()
-        drawArc(
-            color = primaryColor.copy(alpha = innerHighlightAlpha),
-            startAngle = activeContour.startAngle + innerInset,
-            sweepAngle = innerArcSweep,
-            useCenter = false,
-            topLeft = Offset(center.x - activeContour.innerRadius, center.y - activeContour.innerRadius),
-            size = Size(activeContour.innerRadius * 2f, activeContour.innerRadius * 2f),
-            style = Stroke(width = innerHighlightWidth, cap = StrokeCap.Round),
-        )
-    }
-
-    if (activeContour.extensionLength > 0f) {
-        val c = activeContour
-        val direction = if (side == CornerSide.Left) -1f else 1f
-        val endInset = minOf(c.filletRadius, c.extensionLength)
-        val highlight = primaryColor.copy(alpha = (0.58f + 0.34f * widthFocus) * visibility)
-        val strokeWidth = (1.3f + 0.55f * widthFocus).dp.toPx()
-        drawLine(
-            highlight,
-            Offset(c.centerX + direction * c.innerRadius, c.centerY),
-            Offset(c.centerX + direction * c.innerRadius, c.centerY - c.extensionLength + endInset),
-            strokeWidth,
-        )
-        drawLine(
-            highlight,
-            Offset(c.centerX, c.centerY + c.innerRadius),
-            Offset(c.centerX - direction * (c.extensionLength - endInset), c.centerY + c.innerRadius),
-            strokeWidth,
-        )
-    }
-
-    if (lengthFocus > 0.02f && activeContour.hasRoundedCorners) {
-        populateEndCapsPath(capAccentPath, activeContour)
-        drawPath(
-            path = capAccentPath,
-            color = primaryColor.copy(alpha = (0.42f * lengthFocus) * visibility),
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
-        )
-    }
 }
 
 internal fun populateRoundedBandPath(path: Path, contour: CornerBandContour) {
@@ -719,98 +583,149 @@ internal fun populateRoundedBandPath(path: Path, contour: CornerBandContour) {
     path.close()
 }
 
-private fun populateExtendedBandPath(path: Path, contour: CornerBandContour, capsOnly: Boolean = false) {
+private fun populateExtendedBandPath(path: Path, contour: CornerBandContour) {
     val cx = contour.centerX
     val cy = contour.centerY
     val outer = contour.outerRadius
     val inner = contour.innerRadius
     val extension = contour.extensionLength
     val direction = if (contour.side == CornerSide.Left) -1f else 1f
-    val sideAngle = if (contour.side == CornerSide.Left) 180f else 0f
-    val capAngle = if (contour.side == CornerSide.Left) 0f else 180f
-    val r = minOf(contour.filletRadius, extension)
-    fun cap(x: Float, y: Float, start: Float) {
-        if (r > 0f) path.arcTo(Rect(x - r, y - r, x + r, y + r), start, direction * 90f, false)
-    }
+    val r = contour.filletRadius
 
-    if (!capsOnly) {
-        path.moveTo(cx + direction * outer, cy - extension + r)
+    if (r <= 0f) {
+        val sideAngle = if (contour.side == CornerSide.Left) 180f else 0f
+        path.moveTo(cx + direction * outer, cy - extension)
         path.lineTo(cx + direction * outer, cy)
         path.arcTo(Rect(cx - outer, cy - outer, cx + outer, cy + outer), sideAngle, direction * 90f, false)
-        path.lineTo(cx - direction * (extension - r), cy + outer)
-    } else {
-        path.moveTo(cx - direction * (extension - r), cy + outer)
-    }
-    cap(cx - direction * (extension - r), cy + outer - r, 90f)
-    path.lineTo(cx - direction * extension, cy + inner + r)
-    cap(cx - direction * (extension - r), cy + inner + r, capAngle)
-    if (!capsOnly) {
+        path.lineTo(cx - direction * extension, cy + outer)
+        path.lineTo(cx - direction * extension, cy + inner)
         path.lineTo(cx, cy + inner)
         path.arcTo(Rect(cx - inner, cy - inner, cx + inner, cy + inner), 90f, -direction * 90f, false)
-        path.lineTo(cx + direction * inner, cy - extension + r)
-    } else {
-        path.moveTo(cx + direction * inner, cy - extension + r)
-    }
-    cap(cx + direction * (inner + r), cy - extension + r, capAngle)
-    path.lineTo(cx + direction * (outer - r), cy - extension)
-    cap(cx + direction * (outer - r), cy - extension + r, 270f)
-    if (!capsOnly) path.close()
-}
-
-private fun populateEndCapsPath(path: Path, contour: CornerBandContour) {
-    path.rewind()
-    if (contour.extensionLength > 0f) {
-        populateExtendedBandPath(path, contour, capsOnly = true)
+        path.lineTo(cx + direction * inner, cy - extension)
+        path.close()
         return
     }
-    if (!contour.hasRoundedCorners) return
-    val cx = contour.centerX
-    val cy = contour.centerY
-    val r = contour.filletRadius
-    val alphaOut = contour.outerCornerAngleOffset
-    val alphaIn = contour.innerCornerAngleOffset
-    val outerOrbit = contour.outerRadius - r
-    val innerOrbit = contour.innerRadius + r
-    val start = contour.startAngle
-    val end = contour.endAngle
 
-    val endOuterAngleRad = Math.toRadians((end - alphaOut).toDouble())
-    val endOuterCx = cx + outerOrbit * cos(endOuterAngleRad).toFloat()
-    val endOuterCy = cy + outerOrbit * sin(endOuterAngleRad).toFloat()
-    path.arcTo(
-        rect = Rect(endOuterCx - r, endOuterCy - r, endOuterCx + r, endOuterCy + r),
-        startAngleDegrees = end - alphaOut,
-        sweepAngleDegrees = 90f + alphaOut,
-        forceMoveTo = true,
-    )
-    val endInnerAngleRad = Math.toRadians((end - alphaIn).toDouble())
-    val endInnerCx = cx + innerOrbit * cos(endInnerAngleRad).toFloat()
-    val endInnerCy = cy + innerOrbit * sin(endInnerAngleRad).toFloat()
-    path.arcTo(
-        rect = Rect(endInnerCx - r, endInnerCy - r, endInnerCx + r, endInnerCy + r),
-        startAngleDegrees = end + 90f,
-        sweepAngleDegrees = 90f - alphaIn,
-        forceMoveTo = false,
-    )
+    // 延伸量小于端角半径 r 时，保持端角半径 r 不变，让圆角中心沿圆弧平滑切线滑出，避免跨过直角临界点时突变成直角。
+    val inset = (r - extension).coerceAtLeast(0f)
+    val outerOrbit = outer - r
+    val innerOrbit = inner + r
+    val outerCapOffset = sqrt((outerOrbit * outerOrbit - inset * inset).coerceAtLeast(0f))
+    val innerCapOffset = sqrt((innerOrbit * innerOrbit - inset * inset).coerceAtLeast(0f))
+    val outerTouchAngle = Math.toDegrees(atan2(inset.toDouble(), outerCapOffset.toDouble())).toFloat()
+    val innerTouchAngle = Math.toDegrees(atan2(inset.toDouble(), innerCapOffset.toDouble())).toFloat()
+    val straightExtension = (extension - r).coerceAtLeast(0f)
+    val sideCapY = cy - straightExtension + inset
+    val bottomCapX = cx - direction * straightExtension + direction * inset
 
-    val startInnerAngleRad = Math.toRadians((start + alphaIn).toDouble())
-    val startInnerCx = cx + innerOrbit * cos(startInnerAngleRad).toFloat()
-    val startInnerCy = cy + innerOrbit * sin(startInnerAngleRad).toFloat()
-    path.arcTo(
-        rect = Rect(startInnerCx - r, startInnerCy - r, startInnerCx + r, startInnerCy + r),
-        startAngleDegrees = start + alphaIn + 180f,
-        sweepAngleDegrees = 90f - alphaIn,
-        forceMoveTo = true,
-    )
-    val startOuterAngleRad = Math.toRadians((start + alphaOut).toDouble())
-    val startOuterCx = cx + outerOrbit * cos(startOuterAngleRad).toFloat()
-    val startOuterCy = cy + outerOrbit * sin(startOuterAngleRad).toFloat()
-    path.arcTo(
-        rect = Rect(startOuterCx - r, startOuterCy - r, startOuterCx + r, startOuterCy + r),
-        startAngleDegrees = start - 90f,
-        sweepAngleDegrees = 90f + alphaOut,
-        forceMoveTo = false,
-    )
+    val topOuterCx = cx + direction * outerCapOffset
+    val topInnerCx = cx + direction * innerCapOffset
+    val bottomOuterCy = cy + outerCapOffset
+    val bottomInnerCy = cy + innerCapOffset
+
+    if (contour.side == CornerSide.Right) {
+        path.arcTo(
+            rect = Rect(topOuterCx - r, sideCapY - r, topOuterCx + r, sideCapY + r),
+            startAngleDegrees = 270f,
+            sweepAngleDegrees = 90f + outerTouchAngle,
+            forceMoveTo = true,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(cx + outer, cy)
+        }
+        path.arcTo(
+            rect = Rect(cx - outer, cy - outer, cx + outer, cy + outer),
+            startAngleDegrees = outerTouchAngle,
+            sweepAngleDegrees = 90f - 2f * outerTouchAngle,
+            forceMoveTo = false,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(bottomCapX, cy + outer)
+        }
+        path.arcTo(
+            rect = Rect(bottomCapX - r, bottomOuterCy - r, bottomCapX + r, bottomOuterCy + r),
+            startAngleDegrees = 90f - outerTouchAngle,
+            sweepAngleDegrees = 90f + outerTouchAngle,
+            forceMoveTo = false,
+        )
+        path.lineTo(cx - extension, bottomInnerCy)
+        path.arcTo(
+            rect = Rect(bottomCapX - r, bottomInnerCy - r, bottomCapX + r, bottomInnerCy + r),
+            startAngleDegrees = 180f,
+            sweepAngleDegrees = 90f - innerTouchAngle,
+            forceMoveTo = false,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(cx, cy + inner)
+        }
+        path.arcTo(
+            rect = Rect(cx - inner, cy - inner, cx + inner, cy + inner),
+            startAngleDegrees = 90f - innerTouchAngle,
+            sweepAngleDegrees = -(90f - 2f * innerTouchAngle),
+            forceMoveTo = false,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(cx + inner, sideCapY)
+        }
+        path.arcTo(
+            rect = Rect(topInnerCx - r, sideCapY - r, topInnerCx + r, sideCapY + r),
+            startAngleDegrees = 180f + innerTouchAngle,
+            sweepAngleDegrees = 90f - innerTouchAngle,
+            forceMoveTo = false,
+        )
+        path.close()
+    } else {
+        path.arcTo(
+            rect = Rect(topOuterCx - r, sideCapY - r, topOuterCx + r, sideCapY + r),
+            startAngleDegrees = 270f,
+            sweepAngleDegrees = -(90f + outerTouchAngle),
+            forceMoveTo = true,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(cx - outer, cy)
+        }
+        path.arcTo(
+            rect = Rect(cx - outer, cy - outer, cx + outer, cy + outer),
+            startAngleDegrees = 180f - outerTouchAngle,
+            sweepAngleDegrees = -(90f - 2f * outerTouchAngle),
+            forceMoveTo = false,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(bottomCapX, cy + outer)
+        }
+        path.arcTo(
+            rect = Rect(bottomCapX - r, bottomOuterCy - r, bottomCapX + r, bottomOuterCy + r),
+            startAngleDegrees = 90f + outerTouchAngle,
+            sweepAngleDegrees = -(90f + outerTouchAngle),
+            forceMoveTo = false,
+        )
+        path.lineTo(cx + extension, bottomInnerCy)
+        path.arcTo(
+            rect = Rect(bottomCapX - r, bottomInnerCy - r, bottomCapX + r, bottomInnerCy + r),
+            startAngleDegrees = 0f,
+            sweepAngleDegrees = -(90f - innerTouchAngle),
+            forceMoveTo = false,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(cx, cy + inner)
+        }
+        path.arcTo(
+            rect = Rect(cx - inner, cy - inner, cx + inner, cy + inner),
+            startAngleDegrees = 90f + innerTouchAngle,
+            sweepAngleDegrees = 90f - 2f * innerTouchAngle,
+            forceMoveTo = false,
+        )
+        if (straightExtension > 0f) {
+            path.lineTo(cx - inner, sideCapY)
+        }
+        path.arcTo(
+            rect = Rect(topInnerCx - r, sideCapY - r, topInnerCx + r, sideCapY + r),
+            startAngleDegrees = 360f - innerTouchAngle,
+            sweepAngleDegrees = -(90f - innerTouchAngle),
+            forceMoveTo = false,
+        )
+        path.close()
+    }
 }
 
 private const val ENTRY_DAMPING = 0.96f
