@@ -2,14 +2,10 @@ package io.github.mangi.flyna.ui
 
 import android.content.ActivityNotFoundException
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.CapturedAnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -23,41 +19,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.ElectricalServices
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.ScreenRotation
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material.icons.rounded.SwipeRight
-import androidx.compose.material.icons.rounded.SwipeUp
-import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.mangi.flyna.BuildConfig
 import io.github.mangi.flyna.R
@@ -67,23 +51,37 @@ import io.github.mangi.flyna.framework.FrameworkConnectionIssue
 import io.github.mangi.flyna.framework.FrameworkConnectionState
 import io.github.mangi.flyna.framework.FrameworkConnectionStatus
 import io.github.mangi.flyna.platform.DisplayCornerGeometry
-import io.github.mangi.flyna.ui.component.TopBarBackdrop
-import io.github.mangi.flyna.ui.component.captureForTopBar
-import io.github.mangi.flyna.ui.component.rememberTopBarBackdrop
-import io.github.mangi.flyna.ui.component.topBarContainerColor
+import io.github.mangi.flyna.ui.component.captureBackdrop
+import io.github.mangi.flyna.ui.component.rememberSurfaceBackdrop
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.All
+import top.yukonga.miuix.kmp.icon.glass.FlipRight
+import top.yukonga.miuix.kmp.icon.glass.GameConsole
+import top.yukonga.miuix.kmp.icon.glass.IcSmallWindow
+import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.icon.glass.Layers
+import top.yukonga.miuix.kmp.icon.glass.LengthConversion
+import top.yukonga.miuix.kmp.icon.glass.Link
+import top.yukonga.miuix.kmp.icon.glass.Power
+import top.yukonga.miuix.kmp.icon.glass.RotateLeft
+import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
+import top.yukonga.miuix.kmp.icon.glass.SmallWindowFold
+import top.yukonga.miuix.kmp.icon.glass.ZoomRing
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlaySpinnerPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -104,8 +102,30 @@ internal fun ControlScreen(
     onNavigateToPinnedApps: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    val backdrop = rememberTopBarBackdrop()
-    val topBarColor = topBarContainerColor(backdrop)
+    val listState = rememberLazyListState()
+    val contentBackdrop = rememberSurfaceBackdrop()
+    val pageBackdrop = rememberSurfaceBackdrop()
+    var cornerSideDropdownExpanded by remember { mutableStateOf(false) }
+    var outsideTapDropdownExpanded by remember { mutableStateOf(false) }
+    var dropdownBackdropActive by remember { mutableStateOf(false) }
+    val anyDropdownExpanded = cornerSideDropdownExpanded || outsideTapDropdownExpanded
+    LaunchedEffect(anyDropdownExpanded) {
+        if (anyDropdownExpanded) {
+            dropdownBackdropActive = true
+        } else if (dropdownBackdropActive) {
+            delay(350.milliseconds)
+            dropdownBackdropActive = false
+        }
+    }
+    val pageBackdropActive = anyDropdownExpanded || dropdownBackdropActive
+    val contentUnderTopBar by remember(listState, scrollBehavior) {
+        computedStateOf {
+            listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
+        }
+    }
+    val onOverscrollOffsetChanged: (Float) -> Unit = remember(scrollBehavior) {
+        { scrollBehavior.state.overscrollOffset = it }
+    }
     val featuresEnabled = state.canChangeSettings && state.settings.enabled
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -140,26 +160,24 @@ internal fun ControlScreen(
         val windowWidth = maxWidth
         val isWideScreen = windowWidth >= WideWindowMinWidth
         Scaffold(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .captureBackdrop(if (pageBackdropActive) pageBackdrop else null),
+            popupHost = {},
             contentWindowInsets =
                 WindowInsets.systemBars
                     .union(WindowInsets.displayCutout)
                     .union(WindowInsets.ime),
             topBar = {
-                TopBarBackdrop(backdrop) {
-                    if (isWideScreen) {
-                        SmallTopAppBar(
-                            title = stringResource(R.string.app_name),
-                            color = topBarColor,
-                            scrollBehavior = scrollBehavior,
-                        )
-                    } else {
-                        TopAppBar(
-                            title = stringResource(R.string.app_name),
-                            color = topBarColor,
-                            scrollBehavior = scrollBehavior,
-                        )
-                    }
-                }
+                GlassTopAppBar(
+                    title = stringResource(R.string.app_name),
+                    isContentScrolled = contentUnderTopBar,
+                    expandable = !isWideScreen,
+                    progressiveBlur = contentBackdrop != null,
+                    backdrop = contentBackdrop,
+                    scrollBehavior = scrollBehavior,
+                )
             },
         ) { innerPadding ->
             val layoutDirection = LocalLayoutDirection.current
@@ -167,16 +185,16 @@ internal fun ControlScreen(
             val safeEnd = innerPadding.calculateEndPadding(layoutDirection)
             val safeWidth = (windowWidth - safeStart - safeEnd).coerceAtLeast(0.dp)
             val centeredSide = maxOf(ScreenHorizontalMargin, (safeWidth - ScreenContentMaxWidth) / 2)
-            Box(modifier = Modifier.fillMaxSize().captureForTopBar(backdrop)) {
+            Box(modifier = Modifier.fillMaxSize().captureBackdrop(contentBackdrop)) {
                 LazyColumn(
+                    state = listState,
                     modifier =
                         Modifier
                             .fillMaxSize()
                             .consumeWindowInsets(innerPadding)
                             .scrollEndHaptic()
-                            .overScrollVertical()
+                            .overScrollVertical(onOffsetChanged = onOverscrollOffsetChanged)
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    verticalArrangement = Arrangement.spacedBy(CardSpacing),
                     contentPadding =
                         PaddingValues(
                             start = safeStart + centeredSide,
@@ -193,31 +211,42 @@ internal fun ControlScreen(
                             onRequestScopes = onRequestScopes,
                         )
                     }
+                    item(key = "settings_title") {
+                        SectionTitle(stringResource(R.string.section_gesture_title))
+                    }
                     item(key = "settings") {
                         SettingsCard(
                             state = state,
                             featuresEnabled = featuresEnabled,
                             arcLengthRange = arcLengthRange,
+                            pageBackdrop = pageBackdrop,
+                            onCornerSideDropdownExpandedChange = { cornerSideDropdownExpanded = it },
                             onCornerSidesChange = onCornerSidesChange,
                             onCornerArcLengthChange = onCornerArcLengthChange,
-                            onArcLengthPreviewStart = previewState::startLengthPreview,
                             onArcLengthPreviewUpdate = previewState::updateLengthPreview,
                             onArcLengthPreviewFinish = previewState::finishLengthPreview,
                             onCornerArcWidthChange = onCornerArcWidthChange,
-                            onArcWidthPreviewStart = previewState::startWidthPreview,
                             onArcWidthPreviewUpdate = previewState::updateWidthPreview,
                             onArcWidthPreviewFinish = previewState::finishWidthPreview,
                             onNavigateToPinnedApps = onNavigateToPinnedApps,
                         )
                     }
+                    item(key = "window_interaction_title") {
+                        SectionTitle(stringResource(R.string.section_window_title))
+                    }
                     item(key = "window_interaction") {
                         WindowInteractionCard(
                             state = state,
                             featuresEnabled = featuresEnabled,
+                            pageBackdrop = pageBackdrop,
+                            onOutsideTapDropdownExpandedChange = { outsideTapDropdownExpanded = it },
                             onOutsideTapCloseModeChange = onOutsideTapCloseModeChange,
                             onHandleSwipeUpToMiniEnabledChange =
                                 onHandleSwipeUpToMiniEnabledChange,
                         )
+                    }
+                    item(key = "environment_title") {
+                        SectionTitle(stringResource(R.string.section_environment_title))
                     }
                     item(key = "environment") {
                         EnvironmentCard(
@@ -226,6 +255,9 @@ internal fun ControlScreen(
                             onPauseInLandscapeChange = onPauseInLandscapeChange,
                             onPauseInGameModeChange = onPauseInGameModeChange,
                         )
+                    }
+                    item(key = "about_title") {
+                        SectionTitle(stringResource(R.string.section_about_title))
                     }
                     item(key = "about") { AboutCard() }
                 }
@@ -241,20 +273,29 @@ internal fun ControlScreen(
 }
 
 @Composable
+private fun SectionTitle(text: String) {
+    SmallTitle(
+        text = text,
+        modifier = Modifier.semantics { heading() },
+        insideMargin = SectionTitleMargin,
+    )
+}
+
+@Composable
 private fun EnvironmentCard(
     state: FrameworkConnectionState,
     featuresEnabled: Boolean,
     onPauseInLandscapeChange: (Boolean) -> Unit,
     onPauseInGameModeChange: (Boolean) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = CardSpacing)) {
         SwitchPreference(
             checked = state.settings.pauseInLandscape,
             onCheckedChange = onPauseInLandscapeChange,
             title = stringResource(R.string.pause_in_landscape_title),
             summary = stringResource(R.string.pause_in_landscape_summary),
             enabled = featuresEnabled,
-            startAction = { PreferenceIcon(Icons.Rounded.ScreenRotation, featuresEnabled) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.RotateLeft, featuresEnabled) },
         )
         SwitchPreference(
             checked = state.settings.pauseInGameMode,
@@ -262,7 +303,7 @@ private fun EnvironmentCard(
             title = stringResource(R.string.pause_in_game_mode_title),
             summary = stringResource(R.string.pause_in_game_mode_summary),
             enabled = featuresEnabled,
-            startAction = { PreferenceIcon(Icons.Rounded.SportsEsports, featuresEnabled) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.GameConsole, featuresEnabled) },
         )
     }
 }
@@ -271,27 +312,31 @@ private fun EnvironmentCard(
 private fun WindowInteractionCard(
     state: FrameworkConnectionState,
     featuresEnabled: Boolean,
+    pageBackdrop: LayerBackdrop?,
+    onOutsideTapDropdownExpandedChange: (Boolean) -> Unit,
     onOutsideTapCloseModeChange: (OutsideTapCloseMode) -> Unit,
     onHandleSwipeUpToMiniEnabledChange: (Boolean) -> Unit,
 ) {
     val modes = OutsideTapCloseMode.entries
     val items =
         listOf(
-            DropdownItem(text = stringResource(R.string.outside_tap_mode_disabled)),
-            DropdownItem(text = stringResource(R.string.outside_tap_mode_single)),
-            DropdownItem(text = stringResource(R.string.outside_tap_mode_double)),
+            stringResource(R.string.outside_tap_mode_disabled),
+            stringResource(R.string.outside_tap_mode_single),
+            stringResource(R.string.outside_tap_mode_double),
         )
-    Card(modifier = Modifier.fillMaxWidth()) {
-        OverlaySpinnerPreference(
-            items = items,
-            selectedIndex = modes.indexOf(state.settings.outsideTapCloseMode),
-            title = stringResource(R.string.outside_tap_close_title),
-            summary = stringResource(R.string.outside_tap_close_summary),
-            enabled = featuresEnabled,
-            startAction = { PreferenceIcon(Icons.Rounded.TouchApp, featuresEnabled) },
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = CardSpacing)) {
+        GlassDropdownPreference(
             onSelectedIndexChange = { index ->
                 modes.getOrNull(index)?.let(onOutsideTapCloseModeChange)
             },
+            items = items,
+            selectedIndex = modes.indexOf(state.settings.outsideTapCloseMode),
+            title = stringResource(R.string.outside_tap_close_title),
+            backdrop = pageBackdrop,
+            summary = stringResource(R.string.outside_tap_close_summary),
+            enabled = featuresEnabled,
+            startAction = { PreferenceIcon(MiuixIcons.Glass.IcSmallWindow, featuresEnabled) },
+            onExpandedChange = onOutsideTapDropdownExpandedChange,
         )
         SwitchPreference(
             checked = state.settings.handleSwipeUpToMiniEnabled,
@@ -299,7 +344,7 @@ private fun WindowInteractionCard(
             title = stringResource(R.string.handle_swipe_up_to_mini_title),
             summary = stringResource(R.string.handle_swipe_up_to_mini_summary),
             enabled = featuresEnabled,
-            startAction = { PreferenceIcon(Icons.Rounded.SwipeUp, featuresEnabled) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.SmallWindowFold, featuresEnabled) },
         )
     }
 }
@@ -322,7 +367,7 @@ private fun RuntimeCard(
         }
     val showScopeAction =
         state.status == FrameworkConnectionStatus.Connected && state.missingScopes.isNotEmpty()
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = CardSpacing)) {
         SwitchPreference(
             checked = state.settings.enabled,
             onCheckedChange = onModuleEnabledChange,
@@ -330,7 +375,7 @@ private fun RuntimeCard(
             summary = moduleSummary,
             enabled = state.canChangeSettings,
             startAction = {
-                PreferenceIcon(Icons.Rounded.PowerSettingsNew, state.canChangeSettings)
+                PreferenceIcon(MiuixIcons.Glass.Power, state.canChangeSettings)
             },
         )
         BasicComponent(
@@ -343,9 +388,9 @@ private fun RuntimeCard(
                     style = MiuixTheme.textStyles.body2,
                 )
             },
-            startAction = { PreferenceIcon(Icons.Rounded.ElectricalServices) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.SettingsOutline) },
         )
-        AnimatedVisibility(visible = showScopeAction) {
+        CapturedAnimatedVisibility(visible = showScopeAction) {
             ArrowPreference(
                 title = stringResource(R.string.scope_title),
                 summary =
@@ -360,7 +405,7 @@ private fun RuntimeCard(
                     },
                 onClick = onRequestScopes,
                 enabled = state.canRequestScope,
-                startAction = { PreferenceIcon(Icons.Rounded.AccountTree, state.canRequestScope) },
+                startAction = { PreferenceIcon(MiuixIcons.Glass.Layers, state.canRequestScope) },
             )
         }
     }
@@ -371,13 +416,13 @@ private fun SettingsCard(
     state: FrameworkConnectionState,
     featuresEnabled: Boolean,
     arcLengthRange: IntRange,
+    pageBackdrop: LayerBackdrop?,
+    onCornerSideDropdownExpandedChange: (Boolean) -> Unit,
     onCornerSidesChange: (Boolean, Boolean) -> Unit,
     onCornerArcLengthChange: (Int) -> Unit,
     onCornerArcWidthChange: (Int) -> Unit,
-    onArcLengthPreviewStart: (Int) -> Unit,
     onArcLengthPreviewUpdate: (Int) -> Unit,
     onArcLengthPreviewFinish: () -> Unit,
-    onArcWidthPreviewStart: (Int) -> Unit,
     onArcWidthPreviewUpdate: (Int) -> Unit,
     onArcWidthPreviewFinish: () -> Unit,
     onNavigateToPinnedApps: () -> Unit,
@@ -390,9 +435,9 @@ private fun SettingsCard(
         }
     val sideItems =
         listOf(
-            DropdownItem(text = stringResource(R.string.corner_trigger_side_both)),
-            DropdownItem(text = stringResource(R.string.corner_trigger_side_left)),
-            DropdownItem(text = stringResource(R.string.corner_trigger_side_right)),
+            stringResource(R.string.corner_trigger_side_both),
+            stringResource(R.string.corner_trigger_side_left),
+            stringResource(R.string.corner_trigger_side_right),
         )
     val appsSummary =
         when {
@@ -400,14 +445,8 @@ private fun SettingsCard(
             state.settings.pinnedTargets.isEmpty() -> stringResource(R.string.radial_apps_empty_summary)
             else -> stringResource(R.string.radial_apps_count_summary, state.settings.pinnedTargets.size)
         }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        OverlaySpinnerPreference(
-            items = sideItems,
-            selectedIndex = selectedSideIndex,
-            title = stringResource(R.string.corner_trigger_side_title),
-            summary = stringResource(R.string.corner_trigger_side_summary),
-            enabled = featuresEnabled,
-            startAction = { PreferenceIcon(Icons.Rounded.SwipeRight, featuresEnabled) },
+    Card(modifier = Modifier.fillMaxWidth().padding(bottom = CardSpacing)) {
+        GlassDropdownPreference(
             onSelectedIndexChange = { index ->
                 when (index) {
                     0 -> onCornerSidesChange(true, true)
@@ -415,27 +454,33 @@ private fun SettingsCard(
                     2 -> onCornerSidesChange(false, true)
                 }
             },
+            items = sideItems,
+            selectedIndex = selectedSideIndex,
+            title = stringResource(R.string.corner_trigger_side_title),
+            backdrop = pageBackdrop,
+            summary = stringResource(R.string.corner_trigger_side_summary),
+            enabled = featuresEnabled,
+            startAction = { PreferenceIcon(MiuixIcons.Glass.FlipRight, featuresEnabled) },
+            onExpandedChange = onCornerSideDropdownExpandedChange,
         )
-        RemoteDpSliderPreference(
-            icon = Icons.Rounded.Straighten,
+        DpSliderPreference(
+            icon = MiuixIcons.Glass.LengthConversion,
             confirmedValue = state.settings.cornerArcLengthDp,
             isUpdating = state.isUpdating,
             enabled = featuresEnabled,
             title = stringResource(R.string.corner_trigger_range_title),
             valueRange = arcLengthRange,
-            onPreviewStart = onArcLengthPreviewStart,
             onPreviewUpdate = onArcLengthPreviewUpdate,
             onPreviewFinish = onArcLengthPreviewFinish,
             onCommit = onCornerArcLengthChange,
         )
-        RemoteDpSliderPreference(
-            icon = Icons.Rounded.Straighten,
+        DpSliderPreference(
+            icon = MiuixIcons.Glass.ZoomRing,
             confirmedValue = state.settings.cornerArcWidthDp,
             isUpdating = state.isUpdating,
             enabled = featuresEnabled,
             title = stringResource(R.string.corner_arc_width_title),
             valueRange = ModulePreferences.MIN_CORNER_ARC_WIDTH_DP..ModulePreferences.MAX_CORNER_ARC_WIDTH_DP,
-            onPreviewStart = onArcWidthPreviewStart,
             onPreviewUpdate = onArcWidthPreviewUpdate,
             onPreviewFinish = onArcWidthPreviewFinish,
             onCommit = onCornerArcWidthChange,
@@ -445,27 +490,25 @@ private fun SettingsCard(
             summary = appsSummary,
             onClick = onNavigateToPinnedApps,
             enabled = featuresEnabled,
-            startAction = { PreferenceIcon(Icons.Rounded.Apps, featuresEnabled) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.All, featuresEnabled) },
         )
     }
 }
 
 @Composable
-private fun RemoteDpSliderPreference(
+private fun DpSliderPreference(
     icon: ImageVector,
     confirmedValue: Int,
     isUpdating: Boolean,
     enabled: Boolean,
     title: String,
     valueRange: IntRange,
-    onPreviewStart: (Int) -> Unit,
     onPreviewUpdate: (Int) -> Unit,
     onPreviewFinish: () -> Unit,
     onCommit: (Int) -> Unit,
 ) {
     var draftValue by rememberSaveable { mutableFloatStateOf(confirmedValue.coerceIn(valueRange).toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
-    val currentPreviewStart by rememberUpdatedState(onPreviewStart)
     val currentPreviewFinish by rememberUpdatedState(onPreviewFinish)
     DisposableEffect(Unit) { onDispose { currentPreviewFinish() } }
     LaunchedEffect(confirmedValue, isUpdating, enabled, valueRange) {
@@ -475,70 +518,27 @@ private fun RemoteDpSliderPreference(
         }
         if (!isDragging && !isUpdating) draftValue = confirmedValue.coerceIn(valueRange).toFloat()
     }
-    val valueText = stringResource(R.string.dp_value, draftValue.roundToInt())
-    BasicComponent(
+    SliderPreference(
+        value = draftValue,
+        onValueChange = { value ->
+            isDragging = true
+            val draft = value.roundToInt().coerceIn(valueRange)
+            draftValue = draft.toFloat()
+            onPreviewUpdate(draft)
+        },
         title = title,
         startAction = { PreferenceIcon(icon, enabled) },
-        endActions = {
-            Row(
-                modifier =
-                    Modifier
-                        .padding(end = 8.dp)
-                        .align(Alignment.CenterVertically)
-                        .weight(1f, fill = false),
-            ) {
-                Text(
-                    text = valueText,
-                    fontSize = MiuixTheme.textStyles.body2.fontSize,
-                    color =
-                        if (enabled) MiuixTheme.colorScheme.onSurfaceVariantActions
-                        else MiuixTheme.colorScheme.disabledOnSecondaryVariant,
-                )
-            }
-        },
-        bottomAction = {
-            Slider(
-                value = draftValue,
-                onValueChange = { value ->
-                    isDragging = true
-                    val draft = value.roundToInt().coerceIn(valueRange)
-                    draftValue = draft.toFloat()
-                    onPreviewUpdate(draft)
-                },
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .pointerInput(enabled, valueRange) {
-                            if (!enabled) return@pointerInput
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                currentPreviewStart(draftValue.roundToInt().coerceIn(valueRange))
-                                do {
-                                    val event = awaitPointerEvent(pass = PointerEventPass.Final)
-                                    if (!isDragging && event.changes.any { it.isConsumed }) {
-                                        currentPreviewFinish()
-                                        break
-                                    }
-                                } while (event.changes.any { it.pressed })
-                                if (!isDragging) {
-                                    currentPreviewFinish()
-                                }
-                            }
-                        },
-                enabled = enabled,
-                valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
-                steps = (valueRange.last - valueRange.first - 1).coerceAtLeast(0),
-                onValueChangeFinished = {
-                    isDragging = false
-                    onPreviewFinish()
-                    val committed =
-                        draftValue.roundToInt().coerceIn(valueRange)
-                    draftValue = committed.toFloat()
-                    if (committed != confirmedValue) onCommit(committed)
-                },
-            )
-        },
+        valueText = stringResource(R.string.dp_value, draftValue.roundToInt()),
         enabled = enabled,
+        valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+        steps = (valueRange.last - valueRange.first - 1).coerceAtLeast(0),
+        onValueChangeFinished = {
+            isDragging = false
+            onPreviewFinish()
+            val committed = draftValue.roundToInt().coerceIn(valueRange)
+            draftValue = committed.toFloat()
+            if (committed != confirmedValue) onCommit(committed)
+        },
     )
 }
 
@@ -563,7 +563,7 @@ private fun AboutCard() {
                     style = MiuixTheme.textStyles.body2,
                 )
             },
-            startAction = { PreferenceIcon(Icons.Rounded.Info) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.Info) },
         )
         ArrowPreference(
             title = stringResource(R.string.about_github_title),
@@ -575,7 +575,7 @@ private fun AboutCard() {
                 } catch (_: ActivityNotFoundException) {
                 }
             },
-            startAction = { PreferenceIcon(Icons.Rounded.Code) },
+            startAction = { PreferenceIcon(MiuixIcons.Glass.Link) },
         )
     }
 }
@@ -639,3 +639,4 @@ internal val WideWindowMinWidth = 600.dp
 internal val ScreenTopSpacing = 12.dp
 internal val ScreenBottomSpacing = 12.dp
 private val CardSpacing = 12.dp
+private val SectionTitleMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
