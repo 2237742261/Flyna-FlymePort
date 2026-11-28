@@ -10,6 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.RoundedCorner
 import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -81,7 +82,6 @@ import io.github.mangi.flyna.ui.theme.CornerOverlayTheme
 import io.github.mangi.flyna.ui.theme.LocalRadialItemColors
 import io.github.mangi.flyna.ui.theme.RadialItemColors
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.coroutineScope
@@ -119,7 +119,6 @@ internal class CornerRadialOverlayView(
     private var backdropAnimator: ValueAnimator? = null
     private val exitRequestState = mutableStateOf<ExitRequest?>(null)
     private val entryProgress = Animatable(0f)
-    private val maxPullFraction = mutableFloatStateOf(0f)
     private val handoffEntryProgress = mutableFloatStateOf(0f)
     private val handoffLayoutState = mutableStateOf(EMPTY_LAYOUT)
     private val handoffMetricsState = mutableStateOf<RadialVisualMetrics?>(null)
@@ -129,8 +128,6 @@ internal class CornerRadialOverlayView(
     private val radialImages = mutableStateOf<List<RadialImage>>(emptyList())
     private var panelImages: Map<io.github.mangi.flyna.config.PinnedTarget, ImageBitmap> = emptyMap()
     private var side = CornerSide.Right
-    private var activationX = 0f
-    private var activationY = 0f
     private var latestX = 0f
     private var latestY = 0f
     private var selectedIndex: Int? = null
@@ -173,11 +170,8 @@ internal class CornerRadialOverlayView(
         check(!isAttachedToWindow) { "Overlay must be initialized before it is attached" }
         this.side = side
         this.catalog = catalog
-        activationX = x
-        activationY = y
         latestX = x
         latestY = y
-        maxPullFraction.floatValue = 0f
         radialImages.value = catalog.radialApps.map(::RadialImage)
         panelImages = catalog.panelApps.associate { entry -> entry.target to entry.icon.asImageBitmap() }
         selectedIndex = null
@@ -189,12 +183,24 @@ internal class CornerRadialOverlayView(
         exitRequestState.value = null
         dismissing = false
         dismissNotified = false
-        val displayMetrics = resources.displayMetrics
-        updateLayout(
-            requestedWidth = displayMetrics.widthPixels,
-            requestedHeight = displayMetrics.heightPixels,
-            safeInsets = OverlaySafeInsets(),
-        )
+        // 挂载前先同步当前窗口尺寸与 Insets，避免首帧与 Insets 到达后圆心位置跳变。
+        val windowMetrics = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics
+        if (windowMetrics != null) {
+            appliedWindowInsets = windowMetrics.windowInsets
+            val bounds = windowMetrics.bounds
+            updateLayout(
+                requestedWidth = bounds.width(),
+                requestedHeight = bounds.height(),
+                safeInsets = currentSafeInsets(),
+            )
+        } else {
+            val displayMetrics = resources.displayMetrics
+            updateLayout(
+                requestedWidth = displayMetrics.widthPixels,
+                requestedHeight = displayMetrics.heightPixels,
+                safeInsets = OverlaySafeInsets(),
+            )
+        }
         removeCallbacks(timeout)
         postDelayed(timeout, GESTURE_TIMEOUT_MS)
     }
@@ -456,7 +462,7 @@ internal class CornerRadialOverlayView(
                     !animationsEnabled -> 1f
                     exitRequest != null -> exitRequest.entryProgress
                     panelModeState.value -> handoffEntryProgress.floatValue
-                    else -> RadialEntryMotion.effectiveProgress(entryProgress.value, maxPullFraction.floatValue)
+                    else -> entryProgress.value
                 }
             val entrySample = RadialEntryMotion.sample(effectiveProgress)
             val exitSample = RadialDismissMotion.sample(exitProgress.value)
@@ -544,7 +550,7 @@ internal class CornerRadialOverlayView(
             val scale = motion.iconScale * contentScale
             val ringProgress = itemRings.getOrNull(index)?.value ?: 0f
             val diameter = metrics.iconDiameter * scale
-            rotate(motion.rotationDegrees, pivot = Offset(centerX, centerY)) {
+            rotate(-direction * motion.rotationDegrees, pivot = Offset(centerX, centerY)) {
                 if (index < catalog.radialApps.size) {
                     radialImages.value.getOrNull(index)?.let { image ->
                         drawSystemImage(image.icon, centerX, centerY, diameter, itemAlpha)
@@ -926,17 +932,6 @@ internal class CornerRadialOverlayView(
         val metrics = metricsState.value ?: return
         val layout = layoutState.value
         if (layout.itemCenters.isEmpty()) return
-        val leadInDistance = metrics.radial.radius * RadialEntryMotion.LEAD_IN_RADIUS_FRACTION
-        if (leadInDistance > 0f) {
-            val inwardDx =
-                (if (side == CornerSide.Left) latestX - activationX else activationX - latestX)
-                    .coerceAtLeast(0f)
-            val upwardDy = (activationY - latestY).coerceAtLeast(0f)
-            val pullFraction = (hypot(inwardDx, upwardDy) / leadInDistance).coerceIn(0f, 1f)
-            if (pullFraction > maxPullFraction.floatValue) {
-                maxPullFraction.floatValue = pullFraction
-            }
-        }
         val next =
             RadialGeometry.selection(
                 layout = layout,
@@ -956,13 +951,10 @@ internal class CornerRadialOverlayView(
         }
     }
 
-    private fun currentEffectiveEntryProgress(): Float =
-        RadialEntryMotion.effectiveProgress(entryProgress.value, maxPullFraction.floatValue)
-
     private fun showMorePanel() {
         if (dismissing || panelModeState.value) return
         selectedIndex = null
-        handoffEntryProgress.floatValue = currentEffectiveEntryProgress()
+        handoffEntryProgress.floatValue = entryProgress.value
         handoffLayoutState.value = layoutState.value
         handoffMetricsState.value = metricsState.value?.radial
         removeCallbacks(timeout)
@@ -1025,7 +1017,7 @@ internal class CornerRadialOverlayView(
         if (dismissing || disposed) return
         dismissing = true
         removeCallbacks(timeout)
-        exitRequestState.value = ExitRequest(pendingCommit, currentEffectiveEntryProgress())
+        exitRequestState.value = ExitRequest(pendingCommit, entryProgress.value)
         removeCallbacks(dismissFallback)
         if (!ValueAnimator.areAnimatorsEnabled()) {
             completeRadialExit()
