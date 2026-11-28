@@ -24,11 +24,20 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Flyna">
 
+        <!-- 启用 ColorOS 原生 UXIcon 引擎，使应用图标与系统桌面、设置保持一致的圆角、底托与图标包 -->
+        <meta-data
+            android:name="com.oplus.support_uxonline"
+            android:value="true" />
+        <meta-data
+            android:name="uxicon_support_editicon"
+            android:value="true" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode"
             android:enableOnBackInvokedCallback="true"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
