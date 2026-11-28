@@ -1,4 +1,4 @@
-package io.github.mangi.flyna.ui
+package io.github.mangi.flyna.ui.component
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -36,6 +35,7 @@ import io.github.mangi.flyna.gesture.CornerArc
 import io.github.mangi.flyna.gesture.CornerArcBand
 import io.github.mangi.flyna.gesture.CornerSide
 import io.github.mangi.flyna.gesture.CornerTriggerRegion
+import io.github.mangi.flyna.ui.theme.LocalAppDarkMode
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.sin
@@ -230,7 +230,7 @@ internal fun CornerTriggerPreview(
     val pixelsPerDp = geometry.thickness / ModulePreferences.DEFAULT_CORNER_ARC_WIDTH_DP
     val primaryColor = MiuixTheme.colorScheme.primary
     val neutralColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = LocalAppDarkMode.current
 
     val visibility = remember { Animatable(0f) }
     val animatedLengthDp = remember { Animatable(state.lengthDp.toFloat()) }
@@ -564,9 +564,11 @@ private fun DrawScope.drawCornerBand(
                 size = Size(c.outerRadius - c.innerRadius, c.extensionLength),
             )
             drawRect(
-                brush = Brush.linearGradient(*stops,
+                brush = Brush.linearGradient(
+                    *stops,
                     start = Offset(c.centerX, c.centerY + c.innerRadius),
-                    end = Offset(c.centerX, c.centerY + c.outerRadius)),
+                    end = Offset(c.centerX, c.centerY + c.outerRadius),
+                ),
                 topLeft = Offset(minOf(c.centerX, bottomEndX), c.centerY + c.innerRadius),
                 size = Size(c.extensionLength, c.outerRadius - c.innerRadius),
             )
@@ -606,12 +608,18 @@ private fun DrawScope.drawCornerBand(
         val endInset = minOf(c.filletRadius, c.extensionLength)
         val highlight = primaryColor.copy(alpha = (0.58f + 0.34f * widthFocus) * visibility)
         val strokeWidth = (1.3f + 0.55f * widthFocus).dp.toPx()
-        drawLine(highlight,
+        drawLine(
+            highlight,
             Offset(c.centerX + direction * c.innerRadius, c.centerY),
-            Offset(c.centerX + direction * c.innerRadius, c.centerY - c.extensionLength + endInset), strokeWidth)
-        drawLine(highlight,
+            Offset(c.centerX + direction * c.innerRadius, c.centerY - c.extensionLength + endInset),
+            strokeWidth,
+        )
+        drawLine(
+            highlight,
             Offset(c.centerX, c.centerY + c.innerRadius),
-            Offset(c.centerX - direction * (c.extensionLength - endInset), c.centerY + c.innerRadius), strokeWidth)
+            Offset(c.centerX - direction * (c.extensionLength - endInset), c.centerY + c.innerRadius),
+            strokeWidth,
+        )
     }
 
     if (lengthFocus > 0.02f && activeContour.hasRoundedCorners) {
@@ -660,14 +668,12 @@ internal fun populateRoundedBandPath(path: Path, contour: CornerBandContour) {
     val outerOrbit = outerR - r
     val innerOrbit = innerR + r
 
-    // 1. 外弧（顺时针）
     path.arcTo(
         rect = Rect(cx - outerR, cy - outerR, cx + outerR, cy + outerR),
         startAngleDegrees = start + alphaOut,
         sweepAngleDegrees = contour.sweepAngle - 2f * alphaOut,
         forceMoveTo = true,
     )
-    // 2. 末端外切角圆弧
     val endOuterAngleRad = Math.toRadians((end - alphaOut).toDouble())
     val endOuterCx = cx + outerOrbit * cos(endOuterAngleRad).toFloat()
     val endOuterCy = cy + outerOrbit * sin(endOuterAngleRad).toFloat()
@@ -677,7 +683,6 @@ internal fun populateRoundedBandPath(path: Path, contour: CornerBandContour) {
         sweepAngleDegrees = 90f + alphaOut,
         forceMoveTo = false,
     )
-    // 3. 末端内切角圆弧
     val endInnerAngleRad = Math.toRadians((end - alphaIn).toDouble())
     val endInnerCx = cx + innerOrbit * cos(endInnerAngleRad).toFloat()
     val endInnerCy = cy + innerOrbit * sin(endInnerAngleRad).toFloat()
@@ -687,14 +692,12 @@ internal fun populateRoundedBandPath(path: Path, contour: CornerBandContour) {
         sweepAngleDegrees = 90f - alphaIn,
         forceMoveTo = false,
     )
-    // 4. 内弧（逆时针）
     path.arcTo(
         rect = Rect(cx - innerR, cy - innerR, cx + innerR, cy + innerR),
         startAngleDegrees = end - alphaIn,
         sweepAngleDegrees = -(contour.sweepAngle - 2f * alphaIn),
         forceMoveTo = false,
     )
-    // 5. 始端内切角圆弧
     val startInnerAngleRad = Math.toRadians((start + alphaIn).toDouble())
     val startInnerCx = cx + innerOrbit * cos(startInnerAngleRad).toFloat()
     val startInnerCy = cy + innerOrbit * sin(startInnerAngleRad).toFloat()
@@ -704,7 +707,6 @@ internal fun populateRoundedBandPath(path: Path, contour: CornerBandContour) {
         sweepAngleDegrees = 90f - alphaIn,
         forceMoveTo = false,
     )
-    // 6. 始端外切角圆弧
     val startOuterAngleRad = Math.toRadians((start + alphaOut).toDouble())
     val startOuterCx = cx + outerOrbit * cos(startOuterAngleRad).toFloat()
     val startOuterCy = cy + outerOrbit * sin(startOuterAngleRad).toFloat()

@@ -1,0 +1,74 @@
+package io.github.mangi.flyna.ui.component
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import io.github.mangi.flyna.ui.theme.LocalContainerSize
+import io.github.mangi.flyna.ui.theme.LocalPlatformDensity
+
+internal val WideWindowMinWidth = 600.dp
+
+@Composable
+internal fun rememberIsWideScreen(): Boolean {
+    val containerSize = LocalContainerSize.current ?: LocalWindowInfo.current.containerSize
+    val density = LocalPlatformDensity.current ?: LocalDensity.current
+    return with(density) { containerSize.width.toDp() >= WideWindowMinWidth }
+}
+
+@Composable
+internal fun isInMultiWindowMode(): Boolean {
+    LocalConfiguration.current
+    return LocalContext.current.findActivity()?.isInMultiWindowMode == true
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+internal fun Modifier.sidebarStartInset(): Modifier {
+    val startInset = LocalTopBarStartInset.current
+    return layout { measurable, constraints ->
+        val insetPx = startInset().roundToPx().coerceIn(0, constraints.maxWidth)
+        if (insetPx == 0) {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        } else {
+            val placeable = measurable.measure(constraints.offset(horizontal = -insetPx))
+            layout(placeable.width + insetPx, placeable.height) {
+                placeable.placeRelative(insetPx, 0)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.horizontalCutoutPadding(applySidebarInset: Boolean = true): Modifier = this
+    .windowInsetsPadding(
+        WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
+    )
+    .then(if (applySidebarInset) Modifier.sidebarStartInset() else Modifier)
+
+@Composable
+internal fun Modifier.sheetContentSafePadding(): Modifier = windowInsetsPadding(
+    WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom),
+)

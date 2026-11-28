@@ -91,6 +91,18 @@ internal class FrameworkConnectionRepository(private val context: Context) {
             )
         }
 
+    fun restoreSettings(snapshot: ModuleSettingsSnapshot) =
+        updateSettings {
+            val bothDisabled = !snapshot.leftCornerEnabled && !snapshot.rightCornerEnabled
+            snapshot.copy(
+                leftCornerEnabled = if (bothDisabled) true else snapshot.leftCornerEnabled,
+                rightCornerEnabled = if (bothDisabled) true else snapshot.rightCornerEnabled,
+                cornerArcLengthDp = ModulePreferences.coerceCornerArcLengthDp(snapshot.cornerArcLengthDp),
+                cornerArcWidthDp = ModulePreferences.coerceCornerArcWidthDp(snapshot.cornerArcWidthDp),
+                pinnedTargets = PinnedTargetCodec.normalize(snapshot.pinnedTargets),
+            )
+        }
+
     fun requestMissingScopes() {
         worker.execute {
             val connection = activeConnection ?: return@execute

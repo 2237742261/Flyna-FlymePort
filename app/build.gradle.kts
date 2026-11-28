@@ -74,6 +74,8 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.kotlinx.serialization.json)
     compileOnly(libs.libxposed.api)
     implementation(libs.dexkit)
     implementation(libs.libxposed.service)

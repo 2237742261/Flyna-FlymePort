@@ -1,7 +1,7 @@
 package io.github.mangi.flyna.gesture
 
 import androidx.compose.ui.geometry.Offset
-import io.github.mangi.flyna.ui.CornerBandContour
+import io.github.mangi.flyna.ui.component.CornerBandContour
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
