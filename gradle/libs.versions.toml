@@ -1,15 +1,15 @@
 [versions]
-agp = "9.4.1"
+agp = "9.5.3"
 androidxActivity = "1.13.0"
-androidxLifecycle = "2.11.0"
-composeBom = "2026.09.00"
+androidxLifecycle = "2.11.1"
+composeBom = "2026.11.01"
 kotlin = "2.4.21"
 kotlinxSerialization = "1.13.0"
 libxposedApi = "102.0.0"
 libxposedService = "102.0.0"
 miuix = "0.9.5-rc02"
 junit = "4.13.2"
-dexkit = "2.3.0"
+dexkit = "2.3.1"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "androidxActivity" }
