@@ -79,6 +79,10 @@ internal class ColorOsAllAppsEndpoint(
         if (state != "FLOAT_BAR_SHOWING") cancel()
     }
 
+    fun onBindViewHolder(adapter: Any, holder: Any, position: Int) {
+        request?.content?.onBindHeaderViewHolder(adapter, holder, position)
+    }
+
     fun onAdapterCreated(view: Any?, adapter: Any?) {
         val current = request ?: return
         if (current.content?.view !== view || adapter == null) return

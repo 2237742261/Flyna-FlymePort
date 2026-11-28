@@ -92,6 +92,23 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
                     endpoint?.onAdapterCreated(chain.thisObject, original)
                     original
                 }
+            val onBindViewHolder = adapter.returnType.declaredMethods.firstOrNull { method ->
+                method.name == "onBindViewHolder" && method.parameterCount == 2 &&
+                    method.parameterTypes[1] == Int::class.javaPrimitiveType
+            }
+            if (onBindViewHolder != null) {
+                handles += module.hook(onBindViewHolder).setId("flyna.allapps.bind_header")
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
+                        val result = chain.proceed()
+                        val currentAdapter = chain.thisObject
+                        val holder = chain.getArg(0)
+                        val position = chain.getArg(1) as? Int
+                        if (currentAdapter != null && holder != null && position != null) {
+                            endpoint?.onBindViewHolder(currentAdapter, holder, position)
+                        }
+                        result
+                    }
+            }
             handles += module.hook(changeState).setId("flyna.allapps.native_state")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val original = chain.proceed()

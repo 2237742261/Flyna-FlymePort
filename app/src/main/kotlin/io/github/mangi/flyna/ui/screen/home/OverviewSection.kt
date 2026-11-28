@@ -249,16 +249,6 @@ private fun OverviewDualCards(
                 pinnedEntries.isNotEmpty() -> {
                     PinnedIconsStrip(entries = pinnedEntries)
                 }
-                !state.settings.pinsSaved -> {
-                    Text(
-                        text = stringResource(R.string.home_pinned_recent),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 state.settings.pinnedTargets.isEmpty() -> {
                     Text(
                         text = stringResource(R.string.home_pinned_more_only),

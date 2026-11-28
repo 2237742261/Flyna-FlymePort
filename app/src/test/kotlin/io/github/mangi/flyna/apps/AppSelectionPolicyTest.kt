@@ -1,31 +1,26 @@
 package io.github.mangi.flyna.apps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppSelectionPolicyTest {
     @Test
-    fun firstUsePrefersRecentAppsAndFillsRemainingSlots() {
-        val recent = (1..7).map { "recent-$it" }
+    fun radialItemsReflectOnlyConfiguredPinnedEntriesWithoutRecentFallback() {
+        assertTrue(AppSelectionPolicy.radialItems<String>(emptyList(), { it }, 6).isEmpty())
         assertEquals(
-            recent.take(6),
-            AppSelectionPolicy.radialItems(false, emptyList(), recent, listOf("other"), { it }, 6),
+            listOf("a", "b"),
+            AppSelectionPolicy.radialItems(listOf("a", "b", "a"), { it }, 6),
         )
-        assertEquals(
-            listOf("recent", "other"),
-            AppSelectionPolicy.radialItems(false, emptyList(), listOf("recent"), listOf("recent", "other"), { it }, 6),
-        )
+        val many = (1..8).map { "pin-$it" }
+        assertEquals(many.take(6), AppSelectionPolicy.radialItems(many, { it }, 6))
     }
 
     @Test
-    fun savedPinsPreferPinnedEntriesThenRecentApps() {
+    fun panelItemsExcludeRadialItemsInOrder() {
         assertEquals(
-            listOf("available", "recent"),
-            AppSelectionPolicy.radialItems(true, listOf("available"), listOf("recent"), listOf("other"), { it }, 6),
-        )
-        assertEquals(
-            listOf("recent"),
-            AppSelectionPolicy.radialItems(true, emptyList(), listOf("recent"), listOf("other"), { it }, 6),
+            listOf("b", "c"),
+            AppSelectionPolicy.panelItems(listOf("a", "b", "c", "b"), setOf("a"), { it }),
         )
     }
 }

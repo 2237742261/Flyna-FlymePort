@@ -154,7 +154,6 @@ internal class ColorOsAppCatalog(
             )
         }
         val byTarget = (appCandidates + sidebarCandidates).associateBy(CandidateItem::target)
-        val recents = recentComponents().map { it.toTarget() }.mapNotNull(byTarget::get).distinctBy(CandidateItem::target)
         val collator = Collator.getInstance(Locale.getDefault())
         val alphabetical =
             appCandidates.sortedWith { first, second ->
@@ -162,17 +161,13 @@ internal class ColorOsAppCatalog(
             }
         val radialCandidates =
             AppSelectionPolicy.radialItems(
-                pinsSaved = settings.pinsSaved,
                 availablePins = settings.pinnedTargets.mapNotNull(byTarget::get),
-                recent = recents,
-                all = alphabetical,
                 identity = CandidateItem::target,
                 limit = io.github.mangi.flyna.config.ModulePreferences.MAX_PINNED_APPS,
             )
         val excluded = radialCandidates.mapTo(HashSet(), CandidateItem::target)
         val panelCandidates =
             AppSelectionPolicy.panelItems(
-                recent = recents,
                 all = alphabetical,
                 excluded = excluded,
                 identity = CandidateItem::target,
@@ -280,20 +275,6 @@ internal class ColorOsAppCatalog(
 
     private fun ComponentName.toTarget() = PinnedTarget.App(packageName, className)
 
-    private fun recentComponents(): List<ComponentName> {
-        val activityManager = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
-        return try {
-            @Suppress("DEPRECATION")
-            activityManager.getRecentTasks(RECENT_LIMIT, ActivityManager.RECENT_WITH_EXCLUDED)
-                .mapNotNull { task -> task.origActivity ?: task.baseIntent.component }
-                .filterNot { component -> component.packageName == context.packageName }
-        } catch (_: SecurityException) {
-            emptyList()
-        } catch (_: RuntimeException) {
-            emptyList()
-        }
-    }
-
     private fun toAppCandidate(info: LauncherActivityInfo): CandidateItem? =
         try {
             val target = info.componentName.toTarget()
@@ -325,7 +306,6 @@ internal class ColorOsAppCatalog(
     }
 
     private companion object {
-        const val RECENT_LIMIT = 48
         const val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     }
 }

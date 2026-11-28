@@ -2,16 +2,25 @@ package io.github.mangi.flyna.platform.coloros
 
 import android.animation.Animator
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.Parcel
+import android.os.Parcelable
 import android.util.TypedValue
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.view.isNotEmpty
 import io.github.mangi.flyna.window.AllAppsPanelGeometry
+import java.lang.ref.WeakReference
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.Locale
+import java.util.WeakHashMap
+import java.util.concurrent.Executors
 
 /** 仅适配已核对的侧栏版本：独立创建内容视图，不修改原生面板状态。 */
 internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebarVisualTarget) {
@@ -61,6 +70,16 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
     val view = construct(allClass) as ViewGroup
     private val search = getSearch.call(view)!!
     val router = getRouter.call(search)!!
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val recentExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "Flyna-PanelRecent").apply { isDaemon = true }
+    }
+    private val recentAccess: RecentSectionAccess? by lazy { resolveRecentSectionAccess() }
+    private val defaultHeaderTexts = WeakHashMap<TextView, CharSequence>()
+    private var boundAdapter: WeakReference<Any>? = null
+    private var appDataLoaded = false
+    private var recentEntries: List<Any>? = null
+    private var recentInjected = false
     private var closed = false
     private var loading = false
     private var blur: ColorOsSidebarBlur.Session? = null
@@ -84,11 +103,17 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
     fun startLoading() {
         if (closed || loading) return
         loading = true
+        installRecentHook()
+        loadRecentAppsAsync()
         load.call(search)
     }
 
     fun refresh() {
         if (closed || !loading) return
+        appDataLoaded = false
+        recentInjected = false
+        recentEntries = null
+        loadRecentAppsAsync()
         stop.call(search)
         load.call(search)
     }
@@ -118,6 +143,7 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
     }
 
     fun bindAdapter(adapter: Any, onClick: (Boolean, () -> Unit) -> Unit) {
+        boundAdapter = WeakReference(adapter)
         val original = getClick.call(adapter) ?: return
         val callback = Proxy.newProxyInstance(getClick.returnType.classLoader, arrayOf(getClick.returnType)) { proxy, method, args ->
             when (method.name) {
@@ -149,6 +175,254 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
         }
         setClick.call(adapter, callback)
     }
+
+    fun onBindHeaderViewHolder(adapter: Any, holder: Any, position: Int) {
+        if (closed || adapter !== boundAdapter?.get()) return
+        val access = recentAccess ?: return
+        try {
+            val list = access.getAdapterData.call(adapter) as? List<*> ?: return
+            val item = list.getOrNull(position) ?: return
+            if (access.getTitleViewType.call(item) !== access.appHeaderViewType) return
+            val itemView = access.itemViewField.get(holder) as? View ?: return
+            val titleView = findFirstTextView(itemView) ?: return
+            val defaultText = defaultHeaderTexts.getOrPut(titleView) { titleView.text }
+            val key = access.getTitleKey.call(item) as? String
+            titleView.text = if (key == RECENT_HEADER_KEY) recentHeaderTitle() else defaultText
+        } catch (_: ReflectiveOperationException) {
+        } catch (_: RuntimeException) {
+        }
+    }
+
+    private fun installRecentHook() {
+        val access = recentAccess ?: return
+        try {
+            val callbackType = access.setAppDataGetCallback.parameterTypes[0]
+            val callback = Proxy.newProxyInstance(callbackType.classLoader, arrayOf(callbackType)) { proxy, method, args ->
+                when (method.name) {
+                    "invoke" -> {
+                        if (!closed) {
+                            appDataLoaded = true
+                            tryInjectRecentSection()
+                        }
+                        nativeUnit
+                    }
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> proxy === args?.firstOrNull()
+                    "toString" -> "FlynaAllAppsDataCallback"
+                    else -> null
+                }
+            }
+            access.setAppDataGetCallback.call(search, callback)
+        } catch (_: ReflectiveOperationException) {
+        } catch (_: RuntimeException) {
+        }
+    }
+
+    private fun loadRecentAppsAsync() {
+        if (recentAccess == null || recentExecutor.isShutdown) return
+        recentExecutor.execute {
+            val loaded = fetchRecentEntries() ?: emptyList()
+            mainHandler.post {
+                if (closed) return@post
+                recentEntries = loaded
+                tryInjectRecentSection()
+            }
+        }
+    }
+
+    private fun fetchRecentEntries(): List<Any>? {
+        val access = recentAccess ?: return null
+        return try {
+            val helper = access.entryHelperActive.call(null) ?: return null
+            (access.requestRecentAppData.call(helper, true) as? List<*>)
+                ?.filterNotNull()
+                ?.take(MAX_RECENT_ITEMS)
+                ?: emptyList()
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private fun tryInjectRecentSection() {
+        if (closed || recentInjected || !appDataLoaded) return
+        val beans = recentEntries ?: return
+        val access = recentAccess ?: return
+        if (beans.isEmpty()) {
+            recentInjected = true
+            return
+        }
+        try {
+            val appList = (access.getAppDataList.call(search) as? List<*>).orEmpty()
+            val existingByIdentity = LinkedHashMap<Pair<String, Int>, Any>()
+            for (item in appList) {
+                if (item == null || !dataClass.isInstance(item)) continue
+                val entry = getEntry.call(item) ?: continue
+                val pkg = access.getBeanPkg.call(entry) as? String ?: continue
+                val userId = access.getBeanUserId.call(entry) as? Int ?: 0
+                existingByIdentity.putIfAbsent(pkg to userId, item)
+            }
+            val recentItems = mutableListOf<Any>()
+            val seenIdentities = HashSet<Pair<String, Int>>()
+            for (bean in beans) {
+                val pkg = access.getBeanPkg.call(bean) as? String ?: continue
+                val userId = access.getBeanUserId.call(bean) as? Int ?: 0
+                if (!seenIdentities.add(pkg to userId)) continue
+                val matched = existingByIdentity[pkg to userId]
+                if (matched != null) {
+                    recentItems += matched
+                } else {
+                    cloneBeanAsNormalApp(access, bean)?.let { cloned ->
+                        recentItems += access.appLabelCtor.newInstance(cloned)
+                    }
+                }
+                if (recentItems.size >= MAX_RECENT_ITEMS) break
+            }
+            if (recentItems.isEmpty()) {
+                recentInjected = true
+                return
+            }
+            val header = access.titleLabelCtor.newInstance(recentHeaderTitle(), RECENT_HEADER_KEY)
+            access.setTitleViewType.call(header, access.appHeaderViewType)
+            val section = ArrayList<Any>(1 + recentItems.size).apply {
+                add(header)
+                addAll(recentItems)
+            }
+            val inserted =
+                insertBeforeAppHeader(access.getToolNoFoldList.call(search), section, access) or
+                    insertBeforeAppHeader(access.getToolCollapseList.call(search), section, access) or
+                    insertBeforeAppHeader(access.getToolExpandList.call(search), section, access) or
+                    if (getSearchState.call(search) != true) {
+                        insertBeforeAppHeader(getData.call(search), section, access)
+                    } else {
+                        false
+                    }
+            recentInjected = true
+            if (inserted) {
+                val listView = access.getAppListView.call(search)
+                val adapter = listView?.let { it.javaClass.getMethod("getAdapter").invoke(it) }
+                adapter?.let { it.javaClass.getMethod("notifyDataSetChanged").invoke(it) }
+            }
+        } catch (_: ReflectiveOperationException) {
+        } catch (_: RuntimeException) {
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun insertBeforeAppHeader(
+        rawList: Any?,
+        section: List<Any>,
+        access: RecentSectionAccess,
+    ): Boolean {
+        val list = rawList as? MutableList<Any?> ?: return false
+        if (list.isEmpty()) return false
+        if (list.any { it != null && access.getTitleKey.call(it) == RECENT_HEADER_KEY }) return false
+        val appHeaderIndex = list.indexOfFirst {
+            it != null && access.getTitleViewType.call(it) === access.appHeaderViewType
+        }
+        if (appHeaderIndex < 0) return false
+        list.addAll(appHeaderIndex, section)
+        return true
+    }
+
+    private fun cloneBeanAsNormalApp(access: RecentSectionAccess, bean: Any): Any? {
+        val parcelable = bean as? Parcelable ?: return null
+        val parcel = Parcel.obtain()
+        return try {
+            parcelable.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            val cloned = access.entryBeanCreator.createFromParcel(parcel) ?: return null
+            access.setBeanType.call(cloned, NORMAL_APP_ENTRY_TYPE)
+            cloned
+        } catch (_: RuntimeException) {
+            null
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    private fun findFirstTextView(view: View): TextView? {
+        if (view is TextView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findFirstTextView(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun recentHeaderTitle(): String {
+        val locale = context.resources.configuration.locales.get(0) ?: Locale.getDefault()
+        return if (locale.language == "zh") "最近" else "Recent"
+    }
+
+    private fun resolveRecentSectionAccess(): RecentSectionAccess? =
+        try {
+            val loader = allClass.classLoader!!
+            val titleClass = loader.loadClass(TITLE_DATA_CLASS)
+            val viewTypeClass = loader.loadClass(VIEW_TYPE_CLASS)
+            val appHeaderViewType = viewTypeClass.getField("ALL_APP_TABLE_APP").get(null)!!
+            val beanClass = getEntry.returnType
+            val creator = beanClass.getField("CREATOR").get(null) as Parcelable.Creator<*>
+            val entryHelperClass = loader.loadClass(ENTRY_HELPER_CLASS)
+            val holderClass = adapterClass.declaredMethods.first {
+                it.name == "onBindViewHolder" && it.parameterCount == 2
+            }.parameterTypes[0]
+            RecentSectionAccess(
+                setAppDataGetCallback = searchClass.methods.first {
+                    it.name == "setAppDataGetCallback" && it.parameterCount == 1
+                },
+                getAppDataList = searchClass.getMethod("getAppDataList"),
+                getToolNoFoldList = searchClass.getMethod("getToolNoFoldList"),
+                getToolCollapseList = searchClass.getMethod("getToolCollapseList"),
+                getToolExpandList = searchClass.getMethod("getToolExpandList"),
+                getAppListView = searchClass.getMethod("getAppListView"),
+                getAdapterData = adapterClass.getMethod("getMData"),
+                titleLabelCtor = titleClass.getConstructor(CharSequence::class.java, String::class.java),
+                appLabelCtor = dataClass.getConstructor(beanClass),
+                setTitleViewType = titleClass.getMethod("setViewType", viewTypeClass),
+                getTitleViewType = titleClass.getMethod("getViewType"),
+                getTitleKey = titleClass.getMethod("getKey"),
+                appHeaderViewType = appHeaderViewType,
+                entryHelperActive = entryHelperClass.getMethod("getActiveInstance"),
+                requestRecentAppData = entryHelperClass.getMethod("requestRecentAppData", Boolean::class.javaPrimitiveType),
+                getBeanPkg = beanClass.getMethod("getPkg"),
+                getBeanUserId = beanClass.getMethod("getMutiUserId"),
+                setBeanType = beanClass.getMethod("setType", Int::class.javaPrimitiveType),
+                entryBeanCreator = creator,
+                itemViewField = holderClass.getField("itemView"),
+            )
+        } catch (_: ReflectiveOperationException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+
+    private class RecentSectionAccess(
+        val setAppDataGetCallback: Method,
+        val getAppDataList: Method,
+        val getToolNoFoldList: Method,
+        val getToolCollapseList: Method,
+        val getToolExpandList: Method,
+        val getAppListView: Method,
+        val getAdapterData: Method,
+        val titleLabelCtor: java.lang.reflect.Constructor<*>,
+        val appLabelCtor: java.lang.reflect.Constructor<*>,
+        val setTitleViewType: Method,
+        val getTitleViewType: Method,
+        val getTitleKey: Method,
+        val appHeaderViewType: Any,
+        val entryHelperActive: Method,
+        val requestRecentAppData: Method,
+        val getBeanPkg: Method,
+        val getBeanUserId: Method,
+        val setBeanType: Method,
+        val entryBeanCreator: Parcelable.Creator<*>,
+        val itemViewField: java.lang.reflect.Field,
+    )
 
     fun leaveSearch(): Boolean {
         if (getSearchState.call(search) != true) return false
@@ -223,6 +497,9 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
     fun close() {
         if (closed) return
         closed = true
+        mainHandler.removeCallbacksAndMessages(null)
+        recentExecutor.shutdownNow()
+        boundAdapter = null
         try {
             if (view.isNotEmpty()) {
                 (enterSearch?.call(search) as? Animator)?.cancel()
@@ -284,6 +561,12 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
         const val ADAPTER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.allpanel.AllAppRecyclerAdapter"
         const val ROUTER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.viewdatahandlers.AllAppDataHandlerImpl"
         const val DATA_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.AppLabelData"
+        const val TITLE_DATA_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.TitleLabelData"
+        const val VIEW_TYPE_CLASS = "com.oplus.smartsidebar.panelview.data.ViewType"
+        const val ENTRY_HELPER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper"
+        const val RECENT_HEADER_KEY = "flyna_recent_header"
+        const val MAX_RECENT_ITEMS = 4
+        const val NORMAL_APP_ENTRY_TYPE = 2
         const val SEARCH_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.utils.SearchHelper"
         const val HANDLER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.viewdatahandlers.ViewDataHandlerImpl"
         const val MAIN_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.PanelMainView"
