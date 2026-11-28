@@ -2,26 +2,16 @@ package io.github.mangi.flyna.ui.screen.settings
 
 import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -29,19 +19,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
@@ -64,23 +52,26 @@ import io.github.mangi.flyna.ui.component.BackNavigationIcon
 import io.github.mangi.flyna.ui.component.LocalBlurEnabled
 import io.github.mangi.flyna.ui.component.TopBarBackdropProvider
 import io.github.mangi.flyna.ui.component.captureBackdrop
+import io.github.mangi.flyna.ui.component.effect.BgEffectBackground
 import io.github.mangi.flyna.ui.component.horizontalCutoutPadding
 import io.github.mangi.flyna.ui.component.overScrollVertical
 import io.github.mangi.flyna.ui.component.rememberBlurBackdrop
 import io.github.mangi.flyna.ui.component.sidebarStartInset
 import io.github.mangi.flyna.ui.theme.LocalAppDarkMode
-import kotlin.math.cos
-import kotlin.math.sin
-import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurBlendMode
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -88,7 +79,6 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 internal fun AboutScreen(onBack: () -> Unit) {
     val scrollBehavior = MiuixScrollBehavior()
     val lazyListState = rememberLazyListState()
-    val backdrop = rememberBlurBackdrop()
 
     val scrollProgress by remember {
         computedStateOf {
@@ -113,13 +103,16 @@ internal fun AboutScreen(onBack: () -> Unit) {
         label = "aboutTitleAlpha",
     )
 
+    val backdrop = rememberBlurBackdrop()
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         popupHost = {},
         topBar = {
-            TopBarBackdropProvider(backdrop) {
+            TopBarBackdropProvider(if (heroCollapsed) backdrop else null) {
                 AdaptiveTopAppBar(
                     title = stringResource(R.string.about_title),
+                    contentModifier = Modifier.horizontalCutoutPadding(applySidebarInset = false),
                     expandable = false,
                     scrollBehavior = scrollBehavior,
                     isContentScrolled = lazyListState.canScrollBackward,
@@ -155,15 +148,35 @@ private fun AboutContent(
     val uriHandler = LocalUriHandler.current
     val logoHeightPx = remember { mutableIntStateOf(0) }
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val animateGlow = LocalBlurEnabled.current && ValueAnimator.areAnimatorsEnabled()
+    val effectBackdrop = rememberLayerBackdrop()
+    val isDark = LocalAppDarkMode.current
+    val effectBackground = LocalBlurEnabled.current && isRuntimeShaderSupported()
+    val dynamicBackground = effectBackground && ValueAnimator.areAnimatorsEnabled()
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientHeroGlow(
-            animate = animateGlow,
-            alpha = { 1f - scrollProgress() },
-            modifier = Modifier.fillMaxSize(),
-        )
+    val logoBlend = remember(isDark) {
+        if (isDark) {
+            listOf(
+                BlendColorEntry(Color(0xe6a1a1a1.toInt()), BlurBlendMode.ColorDodge),
+                BlendColorEntry(Color(0x4de6e6e6), BlurBlendMode.LinearLight),
+                BlendColorEntry(Color(0xff1af500.toInt()), BlurBlendMode.Lab),
+            )
+        } else {
+            listOf(
+                BlendColorEntry(Color(0xcc4a4a4a.toInt()), BlurBlendMode.ColorBurn),
+                BlendColorEntry(Color(0xff4f4f4f.toInt()), BlurBlendMode.LinearLight),
+                BlendColorEntry(Color(0xff1af200.toInt()), BlurBlendMode.Lab),
+            )
+        }
+    }
 
+    BgEffectBackground(
+        dynamicBackground = dynamicBackground,
+        modifier = Modifier.fillMaxSize(),
+        bgModifier = Modifier.layerBackdrop(effectBackdrop),
+        isFullSize = true,
+        effectBackground = effectBackground,
+        alpha = { 1f - scrollProgress() },
+    ) {
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
@@ -171,41 +184,69 @@ private fun AboutContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .sidebarStartInset()
-                        .padding(top = topPadding + 48.dp, bottom = 24.dp),
+                        .padding(top = topPadding + 76.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(92.dp)
+                            .size(100.dp)
                             .graphicsLayer {
                                 val p = ((scrollProgress() - 0.35f) / 0.15f).coerceIn(0f, 1f)
                                 alpha = 1f - p
                                 scaleX = 1f - (p * 0.05f)
                                 scaleY = 1f - (p * 0.05f)
-                            }
-                            .squircleClip(24.dp)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center,
+                            },
                     ) {
                         Image(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .then(
+                                    if (effectBackground) {
+                                        Modifier.textureBlur(
+                                            backdrop = effectBackdrop,
+                                            shape = RoundedCornerShape(0.dp),
+                                            blurRadius = 150f,
+                                            colors = BlurColors(blendColors = logoBlend),
+                                            contentBlendMode = BlendMode.DstIn,
+                                            enabled = true,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                             painter = painterResource(R.drawable.ic_launcher_mark),
+                            colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onBackground),
                             contentDescription = null,
-                            modifier = Modifier.size(92.dp),
                         )
                     }
                     Text(
                         text = stringResource(R.string.app_name),
                         modifier = Modifier
-                            .padding(top = 14.dp, bottom = 4.dp)
+                            .padding(top = 12.dp, bottom = 5.dp)
                             .graphicsLayer {
                                 val p = ((scrollProgress() - 0.20f) / 0.15f).coerceIn(0f, 1f)
                                 alpha = 1f - p
                                 scaleX = 1f - (p * 0.05f)
                                 scaleY = 1f - (p * 0.05f)
-                            },
+                            }
+                            .then(
+                                if (effectBackground) {
+                                    Modifier.textureBlur(
+                                        backdrop = effectBackdrop,
+                                        shape = RoundedCornerShape(16.dp),
+                                        blurRadius = 150f,
+                                        colors = BlurColors(blendColors = logoBlend),
+                                        contentBlendMode = BlendMode.DstIn,
+                                        enabled = true,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         color = MiuixTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 32.sp,
+                        fontSize = 35.sp,
                     )
                     Text(
                         text = stringResource(
@@ -243,7 +284,7 @@ private fun AboutContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .layout { measurable, constraints ->
-                                    val heightPx = (logoHeightPx.intValue - topPadding.roundToPx() + 96.dp.roundToPx())
+                                    val heightPx = (logoHeightPx.intValue - topPadding.roundToPx() + 144.dp.roundToPx())
                                         .coerceAtLeast(0)
                                     val placeable = measurable.measure(
                                         constraints.copy(minHeight = heightPx, maxHeight = heightPx),
@@ -262,29 +303,6 @@ private fun AboutContent(
                                 .heightIn(min = 420.dp)
                                 .padding(bottom = navBarBottom + 24.dp),
                         ) {
-                            GlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp),
-                            ) {
-                                BasicComponent(
-                                    title = stringResource(R.string.about_independent_title),
-                                    summary = stringResource(R.string.about_independent_project),
-                                )
-                                ArrowPreference(
-                                    title = stringResource(R.string.about_github_title),
-                                    summary = stringResource(R.string.about_github_summary),
-                                    onClick = {
-                                        try {
-                                            uriHandler.openUri(GITHUB_REPO_URL)
-                                        } catch (_: IllegalArgumentException) {
-                                        } catch (_: ActivityNotFoundException) {
-                                        }
-                                    },
-                                )
-                            }
-
                             SmallTitle(
                                 text = stringResource(R.string.about_open_source_title),
                                 modifier = Modifier.semantics { heading() },
@@ -292,7 +310,8 @@ private fun AboutContent(
                             GlassCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = 12.dp),
                             ) {
                                 OPEN_SOURCE_ITEMS.forEach { (name, url) ->
                                     ArrowPreference(
@@ -329,92 +348,13 @@ private fun AboutContent(
     }
 }
 
-/** 轻量级 Hero 氛围光晕背景：滚出视口（alpha <= 0）时挂起动画，不空转帧循环。 */
-@Composable
-private fun AmbientHeroGlow(
-    animate: Boolean,
-    alpha: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val surfaceColor = MiuixTheme.colorScheme.surface
-    val primaryColor = MiuixTheme.colorScheme.primary
-    val secondaryColor = MiuixTheme.colorScheme.secondaryContainer
-    val isDark = LocalAppDarkMode.current
-
-    val phase = remember { Animatable(0f) }
-    LaunchedEffect(animate) {
-        if (!animate) return@LaunchedEffect
-        while (true) {
-            snapshotFlow { alpha() > 0f }.first { it }
-            phase.animateTo(
-                targetValue = phase.value + 1f,
-                animationSpec = tween(durationMillis = 12_000, easing = LinearEasing),
-            )
-        }
-    }
-
-    val infinitePulse = if (animate) {
-        rememberInfiniteTransition(label = "ambientPulse").animateFloat(
-            initialValue = 0.88f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4800, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "pulse",
-        )
-    } else {
-        null
-    }
-
-    Canvas(modifier = modifier.clipToBounds()) {
-        drawRect(surfaceColor)
-        val a = alpha().coerceIn(0f, 1f)
-        if (a <= 0f) return@Canvas
-
-        val angle = phase.value * 2f * Math.PI.toFloat()
-        val pulse = infinitePulse?.value ?: 1f
-        val primaryStrength = (if (isDark) 0.24f else 0.16f) * a * pulse
-        val secondaryStrength = (if (isDark) 0.18f else 0.14f) * a
-
-        val orb1Center = Offset(
-            x = size.width * (0.28f + 0.12f * cos(angle)),
-            y = size.height * (0.20f + 0.06f * sin(angle)),
-        )
-        val orb2Center = Offset(
-            x = size.width * (0.72f - 0.10f * sin(angle)),
-            y = size.height * (0.30f + 0.07f * cos(angle)),
-        )
-        val orbRadius = maxOf(size.width, size.height) * 0.55f
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                0f to primaryColor.copy(alpha = primaryStrength),
-                1f to Color.Transparent,
-                center = orb1Center,
-                radius = orbRadius,
-            ),
-            radius = orbRadius,
-            center = orb1Center,
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                0f to secondaryColor.copy(alpha = secondaryStrength),
-                1f to Color.Transparent,
-                center = orb2Center,
-                radius = orbRadius,
-            ),
-            radius = orbRadius,
-            center = orb2Center,
-        )
-    }
-}
-
-private const val GITHUB_REPO_URL = "https://github.com/Mangi-11/Flyna"
-
 private val OPEN_SOURCE_ITEMS = listOf(
+    "Flyna" to "https://github.com/Mangi-11/Flyna",
     "libxposed API" to "https://github.com/libxposed/api",
     "libxposed Service" to "https://github.com/libxposed/service",
     "Miuix" to "https://github.com/compose-miuix-ui/miuix",
     "DexKit" to "https://github.com/LuckyPray/DexKit",
+    "AndroidX" to "https://github.com/androidx/androidx",
+    "Kotlin" to "https://github.com/JetBrains/kotlin",
+    "kotlinx.serialization" to "https://github.com/Kotlin/kotlinx.serialization",
 )

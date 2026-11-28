@@ -148,9 +148,5 @@
     <!-- 关于 -->
     <string name="about_title">关于</string>
     <string name="about_version_format">v%1$s (%2$s)</string>
-    <string name="about_independent_title">项目声明</string>
-    <string name="about_independent_project">面向 ColorOS 的非官方独立实现，与魅族、Flyme、OPPO、ColorOS 及其关联方无关。</string>
-    <string name="about_github_title">源码仓库</string>
-    <string name="about_github_summary">github.com/Mangi-11/Flyna</string>
-    <string name="about_open_source_title">开源组件</string>
+    <string name="about_open_source_title">开放源代码许可</string>
 </resources>
