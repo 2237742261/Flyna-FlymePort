@@ -18,7 +18,15 @@ internal data class ModuleSettingsSnapshot(
         ModulePreferences.DEFAULT_HANDLE_SWIPE_UP_TO_MINI_ENABLED,
     val pauseInLandscape: Boolean = ModulePreferences.DEFAULT_PAUSE_IN_LANDSCAPE,
     val pauseInGameMode: Boolean = ModulePreferences.DEFAULT_PAUSE_IN_GAME_MODE,
+    val longPressMuteEnabled: Boolean = ModulePreferences.DEFAULT_LONG_PRESS_MUTE,
+    val radialVibrateEnabled: Boolean = ModulePreferences.DEFAULT_RADIAL_VIBRATE_ENABLED,
+    val radialVibrateStrength: Int = ModulePreferences.DEFAULT_RADIAL_VIBRATE_STRENGTH,
+    val diagnosticLogging: Boolean = ModulePreferences.DEFAULT_DIAGNOSTIC_LOGGING,
 ) {
+    /** 长按迷你窗静音要求模块与功能都开着。 */
+    val longPressMuteEffective: Boolean
+        get() = enabled && longPressMuteEnabled
+
     fun isPausedByEnvironment(landscape: Boolean, gameMode: Boolean): Boolean =
         (pauseInLandscape && landscape) || (pauseInGameMode && gameMode)
 
@@ -45,6 +53,13 @@ internal data class ModuleSettingsSnapshot(
                 ModulePreferences.KEY_HANDLE_SWIPE_UP_TO_MINI_ENABLED,
                 handleSwipeUpToMiniEnabled,
             )
+            .putBoolean(ModulePreferences.KEY_LONG_PRESS_MUTE, longPressMuteEnabled)
+            .putBoolean(ModulePreferences.KEY_RADIAL_VIBRATE_ENABLED, radialVibrateEnabled)
+            .putInt(
+                ModulePreferences.KEY_RADIAL_VIBRATE_STRENGTH,
+                ModulePreferences.coerceRadialVibrateStrength(radialVibrateStrength),
+            )
+            .putBoolean(ModulePreferences.KEY_DIAGNOSTIC_LOGGING, diagnosticLogging)
         if (pinsSaved) {
             editor.putString(
                 ModulePreferences.KEY_PINNED_TARGETS,
@@ -140,6 +155,24 @@ internal data class ModuleSettingsSnapshot(
                 pauseInGameMode = preferences.getBoolean(
                     ModulePreferences.KEY_PAUSE_IN_GAME_MODE,
                     ModulePreferences.DEFAULT_PAUSE_IN_GAME_MODE,
+                ),
+                longPressMuteEnabled = preferences.getBoolean(
+                    ModulePreferences.KEY_LONG_PRESS_MUTE,
+                    ModulePreferences.DEFAULT_LONG_PRESS_MUTE,
+                ),
+                radialVibrateEnabled = preferences.getBoolean(
+                    ModulePreferences.KEY_RADIAL_VIBRATE_ENABLED,
+                    ModulePreferences.DEFAULT_RADIAL_VIBRATE_ENABLED,
+                ),
+                radialVibrateStrength = ModulePreferences.coerceRadialVibrateStrength(
+                    preferences.getInt(
+                        ModulePreferences.KEY_RADIAL_VIBRATE_STRENGTH,
+                        ModulePreferences.DEFAULT_RADIAL_VIBRATE_STRENGTH,
+                    ),
+                ),
+                diagnosticLogging = preferences.getBoolean(
+                    ModulePreferences.KEY_DIAGNOSTIC_LOGGING,
+                    ModulePreferences.DEFAULT_DIAGNOSTIC_LOGGING,
                 ),
             )
         }

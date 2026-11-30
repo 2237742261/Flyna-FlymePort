@@ -50,6 +50,8 @@ internal class ColorOsFreeformCoordinator(
         )
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val launcher = ColorOsFreeformLauncher(context)
+    private val windowGestures =
+        ColorOsWindowGestures(context, controller, configuration, handler, logger)
     private val sidebar = ColorOsSidebarClient(context, handler, logger)
     private val appCatalog =
         ColorOsAppCatalog(context, catalogExecutor, logger) { snapshot ->
@@ -116,6 +118,10 @@ internal class ColorOsFreeformCoordinator(
     private var pointerListener: Any? = null
     @Volatile
     private var pointerRegistered = false
+    private val windowGestureQueueLock = Any()
+    private var pendingWindowGestureMove: MotionEvent? = null
+    private var windowGestureMovePosted = false
+    private var windowGestureStreamActive = false
     @Volatile
     private var pointerGeneration = 0L
     private var overlay: CornerRadialOverlayView? = null
@@ -220,6 +226,7 @@ internal class ColorOsFreeformCoordinator(
                 settings.innerPinsSaved != lastSettings.innerPinsSaved ||
                 settings.innerPinnedTargets != lastSettings.innerPinnedTargets
         if (settings != lastSettings) inputEndpoint.invalidate()
+        if (!settings.longPressMuteEffective) windowGestures.releaseAll()
         lastSettings = settings
         if (environmentState.isGestureAllowed(refreshKeyguard = true) && (settings.leftCornerEnabled || settings.rightCornerEnabled)) {
             val resuming = !inputEnabled
@@ -245,6 +252,75 @@ internal class ColorOsFreeformCoordinator(
 
     // 只取消等待中的启动动作，不在 WMS 的副本输入流上再次识别角落手势。
     @SuppressLint("PrivateApi")
+    /** 迷你窗长按静音要独立于角落手势的输入流，只转发系统指针事件。 */
+    private fun enqueueWindowGestureEvent(event: MotionEvent) {
+        val action = event.actionMasked
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                windowGestureStreamActive = configuration.snapshot.longPressMuteEffective
+                clearPendingWindowGestureMove()
+                if (!windowGestureStreamActive) return
+            }
+            MotionEvent.ACTION_MOVE -> if (!windowGestureStreamActive) return
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!windowGestureStreamActive) return
+                windowGestureStreamActive = false
+            }
+            else -> return
+        }
+        val copy = MotionEvent.obtain(event)
+        if (action != MotionEvent.ACTION_MOVE) {
+            val precedingMove =
+                synchronized(windowGestureQueueLock) {
+                    pendingWindowGestureMove.also {
+                        pendingWindowGestureMove = null
+                        windowGestureMovePosted = false
+                    }
+                }
+            handler.post {
+                try {
+                    precedingMove?.let(windowGestures::onEvent)
+                    windowGestures.onEvent(copy)
+                } finally {
+                    precedingMove?.recycle()
+                    copy.recycle()
+                }
+            }
+            return
+        }
+        var shouldPost = false
+        synchronized(windowGestureQueueLock) {
+            pendingWindowGestureMove?.recycle()
+            pendingWindowGestureMove = copy
+            if (!windowGestureMovePosted) {
+                windowGestureMovePosted = true
+                shouldPost = true
+            }
+        }
+        if (shouldPost) handler.post(::drainWindowGestureMove)
+    }
+
+    private fun drainWindowGestureMove() {
+        val event =
+            synchronized(windowGestureQueueLock) {
+                windowGestureMovePosted = false
+                pendingWindowGestureMove.also { pendingWindowGestureMove = null }
+            } ?: return
+        try {
+            if (windowGestureStreamActive || windowGestures.isTracking) windowGestures.onEvent(event)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun clearPendingWindowGestureMove() {
+        synchronized(windowGestureQueueLock) {
+            pendingWindowGestureMove?.recycle()
+            pendingWindowGestureMove = null
+            windowGestureMovePosted = false
+        }
+    }
+
     private fun registerPointerListener() {
         if (pointerRegistered) return
         try {
@@ -253,9 +329,12 @@ internal class ColorOsFreeformCoordinator(
                 when (method.name) {
                     "onPointerEvent" -> {
                         val event = args?.firstOrNull() as? MotionEvent
-                        if (event?.actionMasked == MotionEvent.ACTION_DOWN) handler.post {
-                            entryLaunchGeneration++
-                            entryCatalog.cancelLaunch()
+                        if (event != null) {
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) handler.post {
+                                entryLaunchGeneration++
+                                entryCatalog.cancelLaunch()
+                            }
+                            enqueueWindowGestureEvent(event)
                         }
                         null
                     }

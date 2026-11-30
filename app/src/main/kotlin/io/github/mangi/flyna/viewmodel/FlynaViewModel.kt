@@ -67,6 +67,12 @@ internal class FlynaViewModel(private val container: AppContainer) : ViewModel()
 
     fun setPauseInGameMode(enabled: Boolean) = frameworkRepository.setPauseInGameMode(enabled)
 
+    fun setLongPressMuteEnabled(enabled: Boolean) =
+        frameworkRepository.setLongPressMuteEnabled(enabled)
+
+    fun setRadialVibrateEnabled(enabled: Boolean) =
+        frameworkRepository.setRadialVibrateEnabled(enabled)
+
     fun setPinnedTargets(targets: List<PinnedTarget>) = frameworkRepository.setPinnedTargets(targets)
 
     fun setInnerPinnedTargets(targets: List<PinnedTarget>) =

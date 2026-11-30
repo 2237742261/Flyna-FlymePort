@@ -17,7 +17,13 @@ internal class SystemServerHookInstaller(
     }
 
     fun install(classLoader: ClassLoader) {
+        val moduleLog = io.github.mangi.flyna.log.ModuleLog
+        moduleLog.configure(configuration.snapshot.diagnosticLogging)
+        moduleLog.attach { priority, code, throwable -> module.log(priority, TAG, code, throwable) }
+        configuration.observe { snapshot -> moduleLog.configure(snapshot.diagnosticLogging) }
         OutsideTapCloseHookInstaller(module, configuration, environment).install(classLoader)
+        WindowMuteHook(module).install(classLoader)
+        WindowMuteExitHook(module).install(classLoader)
         HandleSwipeUpHookInstaller(module, configuration, environment).install(classLoader)
         try {
             // 厂商初始化入口只能反射定位；缺失时保留系统启动流程。

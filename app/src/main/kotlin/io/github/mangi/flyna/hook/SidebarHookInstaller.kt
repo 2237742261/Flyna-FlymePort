@@ -116,6 +116,7 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
                     original
                 }
             log(Log.INFO, "ALL_APPS_BRIDGE_INSTALLED", null)
+            SidebarToolOrder(module, ::log).install(loader)
             resolveVisualTarget(loader, applicationInfo)
         } catch (exception: ReflectiveOperationException) {
             handles.forEach { it.unhook() }

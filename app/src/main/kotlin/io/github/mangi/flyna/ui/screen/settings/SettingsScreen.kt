@@ -83,6 +83,8 @@ internal fun SettingsScreen(
     onPauseInLandscapeChange: (Boolean) -> Unit,
     onPauseInGameModeChange: (Boolean) -> Unit,
     onPanelScaleChange: (Int) -> Unit,
+    onLongPressMuteEnabledChange: (Boolean) -> Unit,
+    onRadialVibrateEnabledChange: (Boolean) -> Unit,
     onNavigateTheme: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -265,6 +267,24 @@ internal fun SettingsScreen(
                             title = stringResource(R.string.pause_in_game_mode_title),
                             enabled = featuresEnabled,
                             startAction = { SettingIcon(MiuixIcons.Glass.GameConsole, featuresEnabled) },
+                        )
+                    },
+                    CardItem("longPressMute") {
+                        SwitchPreference(
+                            checked = state.settings.longPressMuteEnabled,
+                            onCheckedChange = onLongPressMuteEnabledChange,
+                            title = stringResource(R.string.long_press_mute_title),
+                            enabled = featuresEnabled,
+                            startAction = { SettingIcon(MiuixIcons.Glass.IcSmallWindow, featuresEnabled) },
+                        )
+                    },
+                    CardItem("radialVibrate") {
+                        SwitchPreference(
+                            checked = state.settings.radialVibrateEnabled,
+                            onCheckedChange = onRadialVibrateEnabledChange,
+                            title = stringResource(R.string.radial_vibrate_title),
+                            enabled = featuresEnabled,
+                            startAction = { SettingIcon(MiuixIcons.Glass.LengthConversion, featuresEnabled) },
                         )
                     },
                     CardItem("panelScale") {

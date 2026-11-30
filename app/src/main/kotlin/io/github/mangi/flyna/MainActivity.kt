@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity() {
                     onHandleSwipeUpToMiniEnabledChange = viewModel::setHandleSwipeUpToMiniEnabled,
                     onPauseInLandscapeChange = viewModel::setPauseInLandscape,
                     onPauseInGameModeChange = viewModel::setPauseInGameMode,
+                    onLongPressMuteEnabledChange = viewModel::setLongPressMuteEnabled,
+                    onRadialVibrateEnabledChange = viewModel::setRadialVibrateEnabled,
                     onPanelScaleChange = { percent ->
                         sendOrderedBroadcast(
                             android.content.Intent(ModulePreferences.ACTION_PANEL_SCALE)

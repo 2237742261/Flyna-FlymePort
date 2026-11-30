@@ -77,6 +77,8 @@
     <string name="dp_value">%1$d dp</string>
     <string name="percent_value">%1$d%%</string>
     <string name="panel_scale_title">更多面板缩放</string>
+    <string name="long_press_mute_title">长按迷你窗静音</string>
+    <string name="radial_vibrate_title">轮盘滑选震动</string>
     <string name="outside_tap_close_title">点击小窗外关闭</string>
     <string name="outside_tap_mode_disabled">不执行</string>
     <string name="outside_tap_mode_single">单击关闭</string>

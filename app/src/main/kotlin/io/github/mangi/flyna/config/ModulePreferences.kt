@@ -15,6 +15,19 @@ internal object ModulePreferences {
     const val ACTION_PANEL_SCALE = "${BuildConfig.APPLICATION_ID}.action.PANEL_SCALE"
     const val EXTRA_PANEL_SCALE = "panel_scale"
     const val KEY_PANEL_SCALE = "flyna_panel_scale"
+    const val KEY_LONG_PRESS_MUTE = "mini_long_press_v1"
+    const val KEY_RADIAL_VIBRATE_ENABLED = "radial_vibrate_enabled_v1"
+    const val KEY_RADIAL_VIBRATE_STRENGTH = "radial_vibrate_strength_v1"
+    const val KEY_DIAGNOSTIC_LOGGING = "diagnostic_logging_v1"
+    const val DEFAULT_LONG_PRESS_MUTE = false
+    const val DEFAULT_RADIAL_VIBRATE_ENABLED = false
+    const val DEFAULT_RADIAL_VIBRATE_STRENGTH = 60
+    const val MIN_RADIAL_VIBRATE_STRENGTH = 10
+    const val MAX_RADIAL_VIBRATE_STRENGTH = 100
+    const val DEFAULT_DIAGNOSTIC_LOGGING = false
+
+    fun coerceRadialVibrateStrength(value: Int): Int =
+        value.coerceIn(MIN_RADIAL_VIBRATE_STRENGTH, MAX_RADIAL_VIBRATE_STRENGTH)
     const val DEFAULT_PANEL_SCALE = 90
     const val MIN_PANEL_SCALE = 50
     const val MAX_PANEL_SCALE = 100
