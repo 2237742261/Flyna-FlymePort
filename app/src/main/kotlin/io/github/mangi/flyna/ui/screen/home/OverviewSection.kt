@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -278,49 +281,62 @@ private fun OverviewDualCards(
 
 @Composable
 private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<SelectableEntry>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        if (outer.isNotEmpty()) PinnedIconsStrip(entries = outer)
-        if (inner.isNotEmpty()) PinnedIconsStrip(entries = inner)
+    val rows = listOfNotNull(outer.takeIf { it.isNotEmpty() }, inner.takeIf { it.isNotEmpty() })
+    if (rows.isEmpty()) return
+    val density = LocalDensity.current
+    val maxCount = rows.maxOf { it.size }
+    Layout(
+        content = {
+            rows.forEach { row ->
+                row.forEach { entry -> PinnedIcon(entry) }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val gap = with(density) { 4.dp.roundToPx() }
+        val minIcon = with(density) { 16.dp.roundToPx() }
+        val maxIcon = with(density) { 34.dp.roundToPx() }
+        // 以最满的一排为准铺满宽度；两排共用同一图标尺寸。
+        val icon = ((width - gap * (maxCount - 1)) / maxCount).coerceIn(minIcon, maxIcon)
+        val rowGap = with(density) { 6.dp.roundToPx() }
+        val placeables = measurables.map { it.measure(Constraints.fixed(icon, icon)) }
+        layout(width, icon * rows.size + rowGap * (rows.size - 1)) {
+            var index = 0
+            rows.forEachIndexed { rowIndex, row ->
+                val spacing =
+                    if (row.size > 1) (width - row.size * icon) / (row.size - 1) else 0
+                var x = 0
+                val y = rowIndex * (icon + rowGap)
+                repeat(row.size) {
+                    placeables[index++].placeRelative(x, y)
+                    x += icon + spacing
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PinnedIconsStrip(entries: List<SelectableEntry>) {
-    // 按条数分档缩小图标；卡片外层用 IntrinsicSize 测量，这里不能用 BoxWithConstraints。
-    val count = entries.size
-    val iconSize = when {
-        count <= 3 -> 28.dp
-        count == 4 -> 26.dp
-        count == 5 -> 24.dp
-        count == 6 -> 22.dp
-        else -> 20.dp
-    }
-    val overlap = 5.dp
+private fun PinnedIcon(entry: SelectableEntry) {
     val ringColor = MiuixTheme.colorScheme.surfaceContainer
     val outlineColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(-overlap),
-        verticalAlignment = Alignment.CenterVertically,
+    val iconBitmap = remember(entry.icon) { entry.icon.asImageBitmap() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ringColor, CircleShape)
+            .padding(1.5.dp),
     ) {
-        entries.take(ModulePreferences.MAX_PINNED_APPS).forEach { entry ->
-            val iconBitmap = remember(entry.icon) { entry.icon.asImageBitmap() }
-            Box(
-                modifier = Modifier
-                    .size(iconSize)
-                    .background(ringColor, CircleShape)
-                    .padding(1.5.dp),
-            ) {
-                Image(
-                    bitmap = iconBitmap,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .border(0.5.dp, outlineColor, CircleShape),
-                )
-            }
-        }
+        Image(
+            bitmap = iconBitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .border(0.5.dp, outlineColor, CircleShape),
+        )
     }
 }
 

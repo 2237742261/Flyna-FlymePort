@@ -57,7 +57,30 @@ internal class OutsideTapCloseHookInstaller(
                     captionClass = captionClass,
                     onFailure = ::logFailure,
                     environmentAllowed = environment::isModuleAllowed,
+                    settingsProvider = { configuration.snapshot },
                 )
+            try {
+                val captionTouch = captionClass.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
+                module
+                    .hook(captionTouch)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .setId("flyna.system.caption_tap_close")
+                    .intercept { chain ->
+                        val caption = chain.thisObject
+                        val event = chain.getArg(0) as? MotionEvent
+                        if (caption != null && event != null) {
+                            try {
+                                access.onCaptionTouch(caption, event)
+                            } catch (_: RuntimeException) {
+                                // 轻击横条失败不能影响系统自己的标题栏事件
+                            }
+                        }
+                        chain.proceed()
+                    }
+                module.log(Log.INFO, TAG, "CAPTION_TAP_HOOK_INSTALLED")
+            } catch (exception: ReflectiveOperationException) {
+                logFailure("CAPTION_TAP_HOOK_FAILED", exception)
+            }
             module
                 .hook(updateTouchableRegion)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -146,6 +169,7 @@ internal class OutsideTapCloseHookInstaller(
         captionClass: Class<*>,
         private val onFailure: (String, Throwable) -> Unit,
         private val environmentAllowed: () -> Boolean,
+        private val settingsProvider: () -> io.github.mangi.flyna.config.ModuleSettingsSnapshot,
     ) {
         private val controllerField = listenerClass.requiredField("this$0")
         private val contextField = controllerClass.requiredField("mContext")
@@ -197,6 +221,11 @@ internal class OutsideTapCloseHookInstaller(
             )
         private val engines = IdentityHashMap<Any, OutsideTapGestureEngine>()
         private val captions = WeakHashMap<Any, Unit>()
+        private var stripTapTask: Any? = null
+        private var stripDownX = 0f
+        private var stripDownY = 0f
+        private var stripDownAt = 0L
+        private var lastStripCloseAt = 0L
         private val protectedTasks = WeakHashMap<Any, Unit>()
 
         fun onConfigurationChanged(
@@ -231,6 +260,10 @@ internal class OutsideTapCloseHookInstaller(
             val mode =
                 if (settings.enabled && environmentAllowed()) settings.outsideTapCloseMode
                 else OutsideTapCloseMode.Disabled
+            if (mode == OutsideTapCloseMode.BottomTap) {
+                // 只处理横条上的那一下，触摸区保持原样，窗外点击照常给下层应用。
+                return clearProtection(caption)
+            }
             if (
                 mode == OutsideTapCloseMode.Disabled ||
                     !isOrdinaryZoom(controller, task) ||
@@ -525,6 +558,73 @@ internal class OutsideTapCloseHookInstaller(
             return task.takeIf { shouldClose }
         }
 
+        /** 底部横条轻击关闭：只认小窗底部中间那条，位移/时长/上滑都要排除。 */
+        fun onCaptionTouch(caption: Any, event: MotionEvent) {
+            val settings = settingsProvider()
+            if (!settings.enabled || settings.outsideTapCloseMode != OutsideTapCloseMode.BottomTap) {
+                stripTapTask = null
+                return
+            }
+            val task = captionTaskField.get(caption) ?: return
+            val controller = captionControllerField.get(caption) ?: return
+            if (!isOrdinaryZoom(controller, task)) {
+                stripTapTask = null
+                return
+            }
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    stripTapTask = task
+                    stripDownX = event.rawX
+                    stripDownY = event.rawY
+                    stripDownAt = event.eventTime
+                }
+                MotionEvent.ACTION_UP -> {
+                    val active = stripTapTask
+                    stripTapTask = null
+                    if (active !== task) return
+                    if (event.eventTime - stripDownAt > STRIP_TAP_MAX_DURATION_MS) return
+                    val bounds = visibleTaskBounds(controller, task) ?: return
+                    if (bounds.isEmpty) return
+                    if (!inStrip(stripDownX, stripDownY, bounds, controller)) return
+                    if (!inStrip(event.rawX, event.rawY, bounds, controller)) return
+                    val density =
+                        (contextField.get(controller) as? Context)?.resources?.displayMetrics?.density
+                            ?: 1f
+                    val dx = event.rawX - stripDownX
+                    val dy = event.rawY - stripDownY
+                    // 上滑是切迷你窗的手势，方向先排除，避免把上滑当成点击。
+                    if (stripDownY - event.rawY > STRIP_TAP_UPWARD_GUARD_DP * density) return
+                    val slop = STRIP_TAP_MAX_DRIFT_DP * density
+                    if (dx * dx + dy * dy > slop * slop) return
+                    closeByStrip(controller, task)
+                }
+                MotionEvent.ACTION_CANCEL -> stripTapTask = null
+            }
+        }
+
+        private fun inStrip(x: Float, y: Float, bounds: Rect, controller: Any): Boolean {
+            if (bounds.width() <= 0 || bounds.height() <= 0) return false
+            val density =
+                (contextField.get(controller) as? Context)?.resources?.displayMetrics?.density ?: 1f
+            val height = (STRIP_HEIGHT_DP * density).toInt()
+            val slack = (STRIP_SLACK_DP * density).toInt()
+            val sideMargin = bounds.width() * 15 / 100
+            if (x < bounds.left + sideMargin - slack || x > bounds.right - sideMargin + slack) {
+                return false
+            }
+            return y <= bounds.bottom + slack && y >= bounds.bottom - height - slack
+        }
+
+        private fun closeByStrip(controller: Any, task: Any) {
+            if (!environmentAllowed()) return
+            if (getTopZoomTask.invokeUnwrapped(controller) !== task) return
+            if (!isOrdinaryZoom(controller, task)) return
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastStripCloseAt < STRIP_CLOSE_DEBOUNCE_MS) return
+            lastStripCloseAt = now
+            exitFlexibleTask.invokeUnwrapped(controller, task, true, 0, 0)
+        }
+
         private fun isOrdinaryZoom(controller: Any, task: Any): Boolean =
             isTaskInFlexibleState.invokeUnwrapped(controller, task, ORDINARY_ZOOM_STATE) == true
 
@@ -576,6 +676,12 @@ internal class OutsideTapCloseHookInstaller(
         const val TASK_EXT_CLASS = "com.android.server.wm.TaskExtImpl"
         const val DISPLAY_CONTENT_CLASS = "com.android.server.wm.DisplayContent"
         const val WINDOW_STATE_CLASS = "com.android.server.wm.WindowState"
+        const val STRIP_HEIGHT_DP = 32f
+        const val STRIP_SLACK_DP = 6f
+        const val STRIP_TAP_MAX_DURATION_MS = 400L
+        const val STRIP_TAP_MAX_DRIFT_DP = 8f
+        const val STRIP_TAP_UPWARD_GUARD_DP = 12f
+        const val STRIP_CLOSE_DEBOUNCE_MS = 400L
         const val FLEXIBLE_CAPTION_VIEW_CLASS = "com.android.server.wm.FlexibleCaptionView"
         const val ORDINARY_ZOOM_STATE = 1
         const val SCALE_TOLERANCE = 0.02f

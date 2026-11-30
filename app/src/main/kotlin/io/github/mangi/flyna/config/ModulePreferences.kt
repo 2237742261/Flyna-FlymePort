@@ -55,7 +55,7 @@ internal object ModulePreferences {
     const val DEFAULT_CORNER_ENABLED = true
     const val DEFAULT_CORNER_ARC_LENGTH_DP = 84
     const val DEFAULT_CORNER_ARC_WIDTH_DP = 12
-    val DEFAULT_OUTSIDE_TAP_CLOSE_MODE = OutsideTapCloseMode.SingleTap
+    val DEFAULT_OUTSIDE_TAP_CLOSE_MODE = OutsideTapCloseMode.Disabled
     const val DEFAULT_HANDLE_SWIPE_UP_TO_MINI_ENABLED = true
     const val DEFAULT_PAUSE_IN_LANDSCAPE = true
     const val DEFAULT_PAUSE_IN_GAME_MODE = true

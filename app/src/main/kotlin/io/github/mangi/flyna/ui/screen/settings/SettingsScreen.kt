@@ -124,6 +124,7 @@ internal fun SettingsScreen(
         stringResource(R.string.outside_tap_mode_disabled),
         stringResource(R.string.outside_tap_mode_single),
         stringResource(R.string.outside_tap_mode_double),
+        stringResource(R.string.outside_tap_mode_bottom),
     )
     val themeSummary = buildString {
         append(

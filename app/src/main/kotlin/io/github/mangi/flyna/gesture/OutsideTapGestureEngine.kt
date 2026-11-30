@@ -88,6 +88,8 @@ internal class OutsideTapGestureEngine {
                 true
             }
             OutsideTapCloseMode.DoubleTap -> finishDoubleTap(active.task, x, y, eventTime, doubleTapTimeout, doubleTapSlop)
+            // 轻击横条由标题栏自己处理，窗外点击不参与。
+            OutsideTapCloseMode.BottomTap -> false
         }
     }
 

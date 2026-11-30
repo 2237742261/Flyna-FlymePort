@@ -118,6 +118,7 @@ internal fun StatusSectionContent(
         OutsideTapCloseMode.Disabled -> stringResource(R.string.outside_tap_mode_disabled_short)
         OutsideTapCloseMode.SingleTap -> stringResource(R.string.outside_tap_mode_single_short)
         OutsideTapCloseMode.DoubleTap -> stringResource(R.string.outside_tap_mode_double_short)
+        OutsideTapCloseMode.BottomTap -> stringResource(R.string.outside_tap_mode_bottom_short)
     }
 
     val statusTitle = when {
@@ -339,6 +340,7 @@ internal fun StatusSectionContent(
     val outsideTapOptions = listOf(
         OutsideTapCloseMode.SingleTap.name to stringResource(R.string.outside_tap_mode_single),
         OutsideTapCloseMode.DoubleTap.name to stringResource(R.string.outside_tap_mode_double),
+        OutsideTapCloseMode.BottomTap.name to stringResource(R.string.outside_tap_mode_bottom),
         OutsideTapCloseMode.Disabled.name to stringResource(R.string.outside_tap_mode_disabled),
     )
     OptionSelectDialog(

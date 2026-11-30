@@ -231,10 +231,10 @@ internal class ColorOsAllAppsWindow(
     private fun placeCard() {
         if (closed || root.width <= 0 || root.height <= 0) return
         val safe = insets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        val ime = insets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0
+        // 键盘弹出只改变 IME 层，不参与面板位置计算，否则面板会被顶起来。
         val bounds = AllAppsPanelGeometry.calculate(
             root.width, root.height, dimensions, mode, leftSide,
-            safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: 0, maxOf(safe?.bottom ?: 0, ime),
+            safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: 0, safe?.bottom ?: 0,
         )
         val params = card.layoutParams as FrameLayout.LayoutParams
         if (params.width == bounds.width && params.height == bounds.height &&

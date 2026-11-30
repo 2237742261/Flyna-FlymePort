@@ -51,7 +51,7 @@ class ModuleSettingsSnapshotTest {
 
         assertEquals(84, snapshot.cornerArcLengthDp)
         assertEquals(12, snapshot.cornerArcWidthDp)
-        assertEquals(OutsideTapCloseMode.SingleTap, snapshot.outsideTapCloseMode)
+        assertEquals(OutsideTapCloseMode.Disabled, snapshot.outsideTapCloseMode)
         assertTrue(snapshot.handleSwipeUpToMiniEnabled)
         assertTrue(snapshot.pauseInLandscape)
         assertTrue(snapshot.pauseInGameMode)

@@ -5,6 +5,12 @@ internal enum class OutsideTapCloseMode(val storedValue: Int) {
     Disabled(0),
     SingleTap(1),
     DoubleTap(2),
+
+    /**
+     * 轻击横条：只认「点小窗底部横条」关闭，与单击/双击三选一。
+     * 这一档不扩展触摸区（不做防穿透），窗外点击照常落到下层应用。
+     */
+    BottomTap(3),
     ;
 
     companion object {
