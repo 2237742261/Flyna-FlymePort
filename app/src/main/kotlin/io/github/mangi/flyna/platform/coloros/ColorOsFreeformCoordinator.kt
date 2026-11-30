@@ -129,6 +129,7 @@ internal class ColorOsFreeformCoordinator(
     private var morePanelActive = false
     private var panelGuardPosted = false
     private var launcherPackage: String? = null
+    private var panelAnchorPackage: String? = null
     private val panelGuard =
         object : Runnable {
             override fun run() {
@@ -136,7 +137,7 @@ internal class ColorOsFreeformCoordinator(
                     panelGuardPosted = false
                     return
                 }
-                if (isHomeForeground()) {
+                if (shouldCloseForHome()) {
                     logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME", null)
                     panelGuardPosted = false
                     morePanelActive = false
@@ -588,35 +589,42 @@ internal class ColorOsFreeformCoordinator(
 
     private fun startPanelGuard() {
         if (panelGuardPosted) return
+        // 面板可能就在桌面呼出；只有「从别的应用回到桌面」才算该收起。
+        panelAnchorPackage = foregroundPackage()
         panelGuardPosted = true
         handler.removeCallbacks(panelGuard)
         handler.postDelayed(panelGuard, PANEL_GUARD_INTERVAL_MS)
     }
 
-    /** 面板打开期间盯住前台任务：手势回到桌面就把面板收起。 */
-    private fun isHomeForeground(): Boolean {
+    /** 面板打开期间盯住前台任务：从别的应用回到桌面时才把面板收起。 */
+    private fun shouldCloseForHome(): Boolean {
         val home = homePackage() ?: return false
-        return try {
+        val current = foregroundPackage() ?: return false
+        val anchor = panelAnchorPackage
+        if (anchor == null || anchor == home) return false
+        return current == home
+    }
+
+    private fun foregroundPackage(): String? =
+        try {
             val service =
                 Class.forName("android.app.ActivityTaskManager")
                     .getMethod("getService")
-                    .invoke(null) ?: return false
+                    .invoke(null) ?: return null
             val info =
                 service.javaClass
                     .getMethod("getFocusedRootTaskInfo")
-                    .invoke(service) ?: return false
+                    .invoke(service) ?: return null
             val component =
                 runCatching { info.javaClass.getField("topActivity").get(info) }.getOrNull()
                     ?: runCatching { info.javaClass.getField("baseActivity").get(info) }.getOrNull()
-                    ?: return false
-            val current = component.javaClass.getMethod("getPackageName").invoke(component) as? String
-            current == home
+                    ?: return null
+            component.javaClass.getMethod("getPackageName").invoke(component) as? String
         } catch (exception: ReflectiveOperationException) {
-            false
+            null
         } catch (exception: RuntimeException) {
-            false
+            null
         }
-    }
 
     private fun homePackage(): String? {
         launcherPackage?.let { return it }
