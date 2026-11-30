@@ -79,6 +79,9 @@ internal class FlynaViewModel(private val container: AppContainer) : ViewModel()
     fun setKeepAwakeEnabled(enabled: Boolean) =
         frameworkRepository.setKeepAwakeEnabled(enabled)
 
+    fun setDiagnosticLoggingEnabled(enabled: Boolean) =
+        frameworkRepository.setDiagnosticLoggingEnabled(enabled)
+
     fun setPinnedTargets(targets: List<PinnedTarget>) = frameworkRepository.setPinnedTargets(targets)
 
     fun setInnerPinnedTargets(targets: List<PinnedTarget>) =

@@ -141,7 +141,10 @@ internal fun PinnedAppsScreen(
         if (localOrder != null && pinned == localOrder) localOrder = null
     }
     val displayed = localOrder ?: pinned
-    val addedSet = remember(displayed) { displayed.toSet() }
+    // 两圈互锁：另一圈已固定的条目在本圈也不再可选，避免同一个应用出现两次。
+    val otherRingTargets =
+        if (ringIndex == 0) state.settings.innerPinnedTargets else state.settings.pinnedTargets
+    val addedSet = remember(displayed, otherRingTargets) { (displayed + otherRingTargets).toSet() }
     val maxCount =
         if (ringIndex == 0) ModulePreferences.MAX_OUTER_PINNED_APPS
         else ModulePreferences.MAX_INNER_PINNED_APPS
@@ -168,17 +171,23 @@ internal fun PinnedAppsScreen(
         }
     }
     val handleToggle: (SelectableEntry) -> Unit = { entry ->
-        val result = togglePinnedTarget(
-            current = displayed,
-            target = entry.target,
-            maxCount = maxCount,
-        )
-        if (result.reachedLimit) {
+        if (entry.target in otherRingTargets) {
+            // 另一圈已经占了这个条目：不重复添加，只给一次触感。
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
             limitPulseTick++
         } else {
-            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            commitOrder(result.targets)
+            val result = togglePinnedTarget(
+                current = displayed,
+                target = entry.target,
+                maxCount = maxCount,
+            )
+            if (result.reachedLimit) {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                limitPulseTick++
+            } else {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                commitOrder(result.targets)
+            }
         }
     }
 

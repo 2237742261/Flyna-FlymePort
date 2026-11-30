@@ -147,6 +147,10 @@ private fun OverviewDualCards(
     val pinnedEntries = remember(state.settings.pinnedTargets, entryMap) {
         state.settings.pinnedTargets.mapNotNull { entryMap[it] }
     }
+    val innerPinnedEntries = remember(state.settings.innerPinnedTargets, entryMap) {
+        state.settings.innerPinnedTargets.mapNotNull { entryMap[it] }
+    }
+    val pinnedTotal = state.settings.pinnedTargets.size + state.settings.innerPinnedTargets.size
 
     Row(
         modifier = Modifier
@@ -239,15 +243,15 @@ private fun OverviewDualCards(
                 BadgeLabel(
                     text = stringResource(
                         R.string.home_pinned_count_badge,
-                        state.settings.pinnedTargets.size,
+                        pinnedTotal,
                         ModulePreferences.MAX_PINNED_APPS,
                     ),
                 )
             }
             Spacer(Modifier.height(14.dp))
             when {
-                pinnedEntries.isNotEmpty() -> {
-                    PinnedIconsStrip(entries = pinnedEntries)
+                pinnedEntries.isNotEmpty() || innerPinnedEntries.isNotEmpty() -> {
+                    PinnedIconsRows(outer = pinnedEntries, inner = innerPinnedEntries)
                 }
                 state.settings.pinnedTargets.isEmpty() -> {
                     Text(
@@ -273,18 +277,36 @@ private fun OverviewDualCards(
 }
 
 @Composable
+private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<SelectableEntry>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        if (outer.isNotEmpty()) PinnedIconsStrip(entries = outer)
+        if (inner.isNotEmpty()) PinnedIconsStrip(entries = inner)
+    }
+}
+
+@Composable
 private fun PinnedIconsStrip(entries: List<SelectableEntry>) {
+    // 按条数分档缩小图标；卡片外层用 IntrinsicSize 测量，这里不能用 BoxWithConstraints。
+    val count = entries.size
+    val iconSize = when {
+        count <= 3 -> 28.dp
+        count == 4 -> 26.dp
+        count == 5 -> 24.dp
+        count == 6 -> 22.dp
+        else -> 20.dp
+    }
+    val overlap = 5.dp
     val ringColor = MiuixTheme.colorScheme.surfaceContainer
+    val outlineColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
     Row(
-        horizontalArrangement = Arrangement.spacedBy((-5).dp),
+        horizontalArrangement = Arrangement.spacedBy(-overlap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val outlineColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
         entries.take(ModulePreferences.MAX_PINNED_APPS).forEach { entry ->
             val iconBitmap = remember(entry.icon) { entry.icon.asImageBitmap() }
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(iconSize)
                     .background(ringColor, CircleShape)
                     .padding(1.5.dp),
             ) {

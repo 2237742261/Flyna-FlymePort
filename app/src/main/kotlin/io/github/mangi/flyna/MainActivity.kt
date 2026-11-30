@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
                     onLongPressMuteEnabledChange = viewModel::setLongPressMuteEnabled,
                     onFloatKeepAliveEnabledChange = viewModel::setFloatKeepAliveEnabled,
                     onKeepAwakeEnabledChange = viewModel::setKeepAwakeEnabled,
+                    onDiagnosticLoggingChange = viewModel::setDiagnosticLoggingEnabled,
                     onRadialVibrateEnabledChange = viewModel::setRadialVibrateEnabled,
                     onPanelScaleChange = { percent ->
                         sendOrderedBroadcast(

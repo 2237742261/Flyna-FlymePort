@@ -87,6 +87,7 @@ internal fun SettingsScreen(
     onRadialVibrateEnabledChange: (Boolean) -> Unit,
     onFloatKeepAliveEnabledChange: (Boolean) -> Unit,
     onKeepAwakeEnabledChange: (Boolean) -> Unit,
+    onDiagnosticLoggingChange: (Boolean) -> Unit,
     onNavigateTheme: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -358,6 +359,16 @@ internal fun SettingsScreen(
                             title = stringResource(R.string.settings_restore_title),
                             startAction = { SettingIcon(MiuixIcons.Glass.Import) },
                             onClick = onImportBackup,
+                        )
+                    },
+                    CardItem("diagnosticLogging") {
+                        SwitchPreference(
+                            checked = state.settings.diagnosticLogging,
+                            onCheckedChange = onDiagnosticLoggingChange,
+                            title = stringResource(R.string.diagnostic_logging_title),
+                            summary = stringResource(R.string.diagnostic_logging_summary),
+                            enabled = featuresEnabled,
+                            startAction = { SettingIcon(MiuixIcons.Glass.Info, featuresEnabled) },
                         )
                     },
                     CardItem("about") {
