@@ -1,5 +1,7 @@
 package io.github.mangi.flyna.platform.coloros
 
+import io.github.mangi.flyna.BuildConfig
+
 import android.animation.Animator
 import android.content.Context
 import android.os.Handler
@@ -82,7 +84,7 @@ internal class ColorOsAllAppsContent(
     private val defaultHeaderTexts = WeakHashMap<TextView, CharSequence>()
     private var boundAdapter: WeakReference<Any>? = null
     private var appDataLoaded = false
-    private var recentEntries: List<Any>? = null
+    private var recentIdentities: List<Pair<String, Int>>? = null
     private var recentInjected = false
     private var closed = false
     private var loading = false
@@ -118,7 +120,7 @@ internal class ColorOsAllAppsContent(
         if (closed || !loading) return
         appDataLoaded = false
         recentInjected = false
-        recentEntries = null
+        recentIdentities = null
         loadRecentAppsAsync()
         stop.call(search)
         load.call(search)
@@ -227,13 +229,68 @@ internal class ColorOsAllAppsContent(
     private fun loadRecentAppsAsync() {
         if (recentAccess == null || recentExecutor.isShutdown) return
         recentExecutor.execute {
-            val loaded = fetchRecentEntries() ?: emptyList()
+            val loaded = fetchRecentIdentities()
             mainHandler.post {
                 if (closed) return@post
-                recentEntries = loaded
+                recentIdentities = loaded
                 tryInjectRecentSection()
             }
         }
+    }
+
+    /**
+     * 最近使用：系统自带的「最近」只保留 4 条，这里改用使用统计自己排，
+     * 取最近 7 天用过的应用按最后使用时间排序；统计不可用时退回原厂列表。
+     */
+    private fun fetchRecentIdentities(): List<Pair<String, Int>> {
+        val identities = LinkedHashSet<Pair<String, Int>>()
+        // UserHandle.hashCode() 就是 userId；getIdentifier() 在编译 SDK 里不可见。
+        val selfUser =
+            android.os.UserHandle.getUserHandleForUid(android.os.Process.myUid()).hashCode()
+        try {
+            val usage = context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+            if (usage != null) {
+                val now = System.currentTimeMillis()
+                val stats =
+                    usage.queryUsageStats(
+                        android.app.usage.UsageStatsManager.INTERVAL_DAILY,
+                        now - RECENT_WINDOW_MS,
+                        now,
+                    ).orEmpty()
+                stats
+                    .asSequence()
+                    .filter { stat ->
+                        val pkg = stat.packageName
+                        pkg != null && pkg != BuildConfig.APPLICATION_ID &&
+                            (stat.totalTimeInForeground > 0L || stat.lastTimeUsed > 0L)
+                    }
+                    .sortedByDescending { it.lastTimeUsed }
+                    .forEach { stat ->
+                        val pkg = stat.packageName ?: return@forEach
+                        identities += pkg to selfUser
+                    }
+            }
+        } catch (_: RuntimeException) {
+            // 统计不可用时继续用原厂列表兜底
+        }
+        val fallback = fetchRecentEntries().orEmpty()
+        val access = recentAccess
+        if (access != null) {
+            for (bean in fallback) {
+                val pkg = try {
+                    access.getBeanPkg.call(bean) as? String
+                } catch (_: RuntimeException) {
+                    null
+                } ?: continue
+                val userId = try {
+                    access.getBeanUserId.call(bean) as? Int
+                } catch (_: RuntimeException) {
+                    null
+                } ?: 0
+                identities += pkg to userId
+            }
+        }
+        return identities.take(MAX_RECENT_ITEMS)
     }
 
     private fun fetchRecentEntries(): List<Any>? {
@@ -253,9 +310,9 @@ internal class ColorOsAllAppsContent(
 
     private fun tryInjectRecentSection() {
         if (closed || recentInjected || !appDataLoaded) return
-        val beans = recentEntries ?: return
+        val identities = recentIdentities ?: return
         val access = recentAccess ?: return
-        if (beans.isEmpty()) {
+        if (identities.isEmpty()) {
             recentInjected = true
             return
         }
@@ -271,18 +328,10 @@ internal class ColorOsAllAppsContent(
             }
             val recentItems = mutableListOf<Any>()
             val seenIdentities = HashSet<Pair<String, Int>>()
-            for (bean in beans) {
-                val pkg = access.getBeanPkg.call(bean) as? String ?: continue
-                val userId = access.getBeanUserId.call(bean) as? Int ?: 0
+            for ((pkg, userId) in identities) {
                 if (!seenIdentities.add(pkg to userId)) continue
-                val matched = existingByIdentity[pkg to userId]
-                if (matched != null) {
-                    recentItems += matched
-                } else {
-                    cloneBeanAsNormalApp(access, bean)?.let { cloned ->
-                        recentItems += access.appLabelCtor.newInstance(cloned)
-                    }
-                }
+                // 只展示面板里真实存在的应用，避免把已卸载或不展示的条目塞进来。
+                existingByIdentity[pkg to userId]?.let { matched -> recentItems += matched }
                 if (recentItems.size >= MAX_RECENT_ITEMS) break
             }
             if (recentItems.isEmpty()) {
@@ -572,6 +621,7 @@ internal class ColorOsAllAppsContent(
         const val ENTRY_HELPER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper"
         const val RECENT_HEADER_KEY = "flyna_recent_header"
         const val MAX_RECENT_ITEMS = 12
+        const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
         const val NORMAL_APP_ENTRY_TYPE = 2
         const val SEARCH_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.utils.SearchHelper"
         const val HANDLER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.viewdatahandlers.ViewDataHandlerImpl"
