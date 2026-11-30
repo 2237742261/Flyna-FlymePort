@@ -4,6 +4,22 @@
 
 <h1 align="center">Flyna</h1>
 
+> **本仓库说明（Fork）**
+>
+> 这是 [Mangi-11/Flyna](https://github.com/Mangi-11/Flyna) 的移植分支，把 `FlymeFreeform`（Flyme 小窗）的部分交互搬进 Flyna，原作者版权与 GPL-3.0 许可保持不变。
+>
+> 主要改动：
+> - 呼出轮盘去掉旋转/回弹抖动；几何改用 Flyme 基准（外圈 262dp、图标 50dp、内圈半径、选中放大 9%/12%）
+> - 新增内圈轮盘（最多 5 个，与外圈互锁）；图标命中改为手指落在图标圆内
+> - 深色「更多」按钮改为灰色整圈描边；更多面板支持 50–100% 缩放，按呼出侧贴左/贴右
+> - 更多面板：工具前四固定、最近应用按使用统计取 12 个、键盘不再顶起面板、回桌面或上滑手势自动收起
+> - 新增：长按迷你窗静音、贴边挂机、临时常亮气泡（点按后固定 15 分钟，息屏即解除）
+> - 小窗关闭方式新增「轻击横条」，并用「小窗关闭方式」替换原「点击小窗外关闭」
+> - 首页快捷项外圈/内圈分两排、同尺寸铺满；诊断日志开关
+>
+> 构建：`./gradlew assembleRelease`（本地配置 `sdk.dir`，release 使用本地调试证书签名，`proguard-rules.pro` 保留 `ModuleMain` 入口）。
+> 注意：本分支产物与官方包签名不同，不能直接覆盖官方安装；模块每次改动都要递增 `versionCode`，否则 LSPosed 会沿用缓存的旧 dex。
+
 <p align="center">
   <img src="https://img.shields.io/badge/ROM-ColorOS-00A862" alt="面向 ColorOS" />
   <img src="https://img.shields.io/badge/minSdk-35-3DDC84?logo=android" alt="最低 API 35" />
