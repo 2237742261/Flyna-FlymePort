@@ -137,19 +137,32 @@ internal class ColorOsFreeformCoordinator(
 
     fun start() {
         handler.post {
-            entryCatalog.start()
-            inputEndpoint.start()
-            keepAwakeDimWatcher.start()
-            environmentState.start(context)
-            environmentState.observe { applySettings(configuration.snapshot) }
-            registerPackageObserver()
-            registerPinnedTargetsObserver()
-            registerPanelScaleObserver()
-            configuration.observe {
-                handler.post { applySettings(configuration.snapshot) }
+            // 每一步独立兜底：新增功能启动失败也不能打断呼出轮盘的主流程。
+            safely("COORDINATOR_ENTRY_CATALOG_FAILED") { entryCatalog.start() }
+            safely("COORDINATOR_INPUT_ENDPOINT_FAILED") { inputEndpoint.start() }
+            safely("COORDINATOR_ENV_START_FAILED") { environmentState.start(context) }
+            safely("COORDINATOR_ENV_OBSERVE_FAILED") {
+                environmentState.observe { applySettings(configuration.snapshot) }
             }
+            safely("COORDINATOR_PACKAGE_OBSERVER_FAILED") { registerPackageObserver() }
+            safely("COORDINATOR_PINNED_OBSERVER_FAILED") { registerPinnedTargetsObserver() }
+            safely("COORDINATOR_PANEL_OBSERVER_FAILED") { registerPanelScaleObserver() }
+            safely("COORDINATOR_CONFIG_OBSERVE_FAILED") {
+                configuration.observe { handler.post { applySettings(configuration.snapshot) } }
+            }
+            safely("COORDINATOR_KEEP_AWAKE_FAILED") { keepAwakeDimWatcher.start() }
         }
         logger(Log.INFO, "SYSTEM_GESTURE_COORDINATOR_READY", null)
+    }
+
+    private inline fun safely(code: String, action: () -> Unit) {
+        try {
+            action()
+        } catch (exception: RuntimeException) {
+            logger(Log.WARN, code, exception)
+        } catch (error: LinkageError) {
+            logger(Log.WARN, code, error)
+        }
     }
 
     private fun registerPackageObserver() {
@@ -281,8 +294,8 @@ internal class ColorOsFreeformCoordinator(
                 }
             handler.post {
                 try {
-                    precedingMove?.let(windowGestures::onEvent)
-                    windowGestures.onEvent(copy)
+                    precedingMove?.let(::safeWindowGestureEvent)
+                    safeWindowGestureEvent(copy)
                 } finally {
                     precedingMove?.recycle()
                     copy.recycle()
@@ -309,9 +322,18 @@ internal class ColorOsFreeformCoordinator(
                 pendingWindowGestureMove.also { pendingWindowGestureMove = null }
             } ?: return
         try {
-            if (windowGestureStreamActive || windowGestures.isTracking) windowGestures.onEvent(event)
+            if (windowGestureStreamActive || windowGestures.isTracking) safeWindowGestureEvent(event)
         } finally {
             event.recycle()
+        }
+    }
+
+    /** 迷你窗长按识别异常只影响这一项功能，不能逃逸到 system_server 主线程。 */
+    private fun safeWindowGestureEvent(event: MotionEvent) {
+        try {
+            windowGestures.onEvent(event)
+        } catch (exception: RuntimeException) {
+            logger(Log.WARN, "WINDOW_GESTURE_EVENT_FAILED", exception)
         }
     }
 

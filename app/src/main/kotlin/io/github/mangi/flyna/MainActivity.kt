@@ -119,7 +119,6 @@ class MainActivity : ComponentActivity() {
                     onFloatKeepAliveEnabledChange = viewModel::setFloatKeepAliveEnabled,
                     onKeepAwakeEnabledChange = viewModel::setKeepAwakeEnabled,
                     onDiagnosticLoggingChange = viewModel::setDiagnosticLoggingEnabled,
-                    onRadialVibrateEnabledChange = viewModel::setRadialVibrateEnabled,
                     onPanelScaleChange = { percent ->
                         sendOrderedBroadcast(
                             android.content.Intent(ModulePreferences.ACTION_PANEL_SCALE)

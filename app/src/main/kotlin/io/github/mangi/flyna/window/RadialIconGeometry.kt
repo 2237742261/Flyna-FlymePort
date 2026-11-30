@@ -2,6 +2,8 @@ package io.github.mangi.flyna.window
 
 /** 扇形与图标共享屏幕比例；条目数量只改变角度，不改变半径。 */
 internal object RadialIconGeometry {
+    /** 外圈（含“更多”）加内圈的槽位上限；条目数只影响角度，不影响半径。 */
+    internal const val MAX_TOTAL_ITEMS = 12
     private const val BASE_SHORT_EDGE_DP = 400f
     private const val BASE_RADIUS_DP = 262f
     private const val BASE_ICON_DIAMETER_DP = 50f
@@ -24,7 +26,7 @@ internal object RadialIconGeometry {
     ): RadialVisualMetrics {
         require(width.isFinite() && width > 0f && height.isFinite() && height > 0f)
         require(density.isFinite() && density > 0f)
-        require(itemCount in 1..7)
+        require(itemCount in 1..MAX_TOTAL_ITEMS)
         val safeWidth = (width - safeInsets.left - safeInsets.right).coerceAtLeast(0f)
         val safeHeight = (height - safeInsets.top - safeInsets.bottom).coerceAtLeast(0f)
         val windowScale = (minOf(width, height) / density) / BASE_SHORT_EDGE_DP

@@ -70,9 +70,6 @@ internal class FlynaViewModel(private val container: AppContainer) : ViewModel()
     fun setLongPressMuteEnabled(enabled: Boolean) =
         frameworkRepository.setLongPressMuteEnabled(enabled)
 
-    fun setRadialVibrateEnabled(enabled: Boolean) =
-        frameworkRepository.setRadialVibrateEnabled(enabled)
-
     fun setFloatKeepAliveEnabled(enabled: Boolean) =
         frameworkRepository.setFloatKeepAliveEnabled(enabled)
 

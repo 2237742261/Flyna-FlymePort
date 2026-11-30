@@ -40,7 +40,6 @@ import io.github.mangi.flyna.config.PinnedTarget
 import io.github.mangi.flyna.gesture.CornerSide
 import io.github.mangi.flyna.gesture.RadialGeometry
 import io.github.mangi.flyna.gesture.RadialLayout
-import io.github.mangi.flyna.platform.Haptics
 import io.github.mangi.flyna.platform.coloros.AppCatalogSnapshot
 import io.github.mangi.flyna.platform.coloros.RadialEntry
 import kotlin.math.cos
@@ -78,8 +77,6 @@ internal class CornerRadialOverlayView(
     private var latestX = 0f
     private var latestY = 0f
     private var selectedIndex: Int? = null
-    private var lastVibratedIndex: Int? = null
-    private var lastVibrateUptime = 0L
 
     private var animationsEnabled = ValueAnimator.areAnimatorsEnabled()
     private var panelMode = false
@@ -426,6 +423,19 @@ internal class CornerRadialOverlayView(
         safeInsets: OverlaySafeInsets,
     ) {
         if (requestedWidth <= 0 || requestedHeight <= 0 || disposed) return
+        try {
+            recalculateLayout(requestedWidth, requestedHeight, safeInsets)
+        } catch (exception: RuntimeException) {
+            // 几何计算失败时保留上一帧布局，不让整次呼出失败。
+            listener.onCleanupFailed(exception)
+        }
+    }
+
+    private fun recalculateLayout(
+        requestedWidth: Int,
+        requestedHeight: Int,
+        safeInsets: OverlaySafeInsets,
+    ) {
         val radialInsets = currentRadialInsets()
         val safeWidth = (requestedWidth - radialInsets.left - radialInsets.right).coerceAtLeast(1f)
         val safeHeight = (requestedHeight - radialInsets.top - radialInsets.bottom).coerceAtLeast(1f)
@@ -471,23 +481,6 @@ internal class CornerRadialOverlayView(
             )
         if (next == selectedIndex) return
         selectedIndex = next
-        if (next != null) {
-            // 滑到图标时给一次触感；同一个图标停住不连续震。
-            val settings = catalog.settings
-            val now = SystemClock.uptimeMillis()
-            if (settings.radialVibrateEnabled &&
-                next != lastVibratedIndex &&
-                now - lastVibrateUptime >= VIBRATE_MIN_INTERVAL_MS
-            ) {
-                lastVibrateUptime = now
-                lastVibratedIndex = next
-                Haptics.tick(context, settings.radialVibrateStrength)
-            } else if (!settings.radialVibrateEnabled) {
-                lastVibratedIndex = next
-            }
-        } else {
-            lastVibratedIndex = null
-        }
         val now = SystemClock.uptimeMillis()
         for (i in itemRingTargetStates.indices) {
             val shouldSelect = i == next
@@ -1242,7 +1235,6 @@ internal class CornerRadialOverlayView(
                 itemCenters = emptyList(),
             )
         const val ICON_EDGE_ALPHA = 0x24 / 255f
-        const val VIBRATE_MIN_INTERVAL_MS = 40L
         // 描边固定为物理 1px 发丝线，不随密度和扇形缩放加粗。
         const val ICON_EDGE_WIDTH_PX = 1f
         // 24dp 图标在 40dp 圆盘内：点径 3.5、点距 7.125（图标视口单位）。

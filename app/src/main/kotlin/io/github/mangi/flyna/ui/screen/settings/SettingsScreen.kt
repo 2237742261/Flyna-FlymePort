@@ -84,7 +84,6 @@ internal fun SettingsScreen(
     onPauseInGameModeChange: (Boolean) -> Unit,
     onPanelScaleChange: (Int) -> Unit,
     onLongPressMuteEnabledChange: (Boolean) -> Unit,
-    onRadialVibrateEnabledChange: (Boolean) -> Unit,
     onFloatKeepAliveEnabledChange: (Boolean) -> Unit,
     onKeepAwakeEnabledChange: (Boolean) -> Unit,
     onDiagnosticLoggingChange: (Boolean) -> Unit,
@@ -279,15 +278,6 @@ internal fun SettingsScreen(
                             title = stringResource(R.string.long_press_mute_title),
                             enabled = featuresEnabled,
                             startAction = { SettingIcon(MiuixIcons.Glass.IcSmallWindow, featuresEnabled) },
-                        )
-                    },
-                    CardItem("radialVibrate") {
-                        SwitchPreference(
-                            checked = state.settings.radialVibrateEnabled,
-                            onCheckedChange = onRadialVibrateEnabledChange,
-                            title = stringResource(R.string.radial_vibrate_title),
-                            enabled = featuresEnabled,
-                            startAction = { SettingIcon(MiuixIcons.Glass.LengthConversion, featuresEnabled) },
                         )
                     },
                     CardItem("floatKeepAlive") {

@@ -85,9 +85,6 @@ internal class FrameworkConnectionRepository(private val context: Context) {
     fun setLongPressMuteEnabled(enabled: Boolean) =
         updateSettings { it.copy(longPressMuteEnabled = enabled) }
 
-    fun setRadialVibrateEnabled(enabled: Boolean) =
-        updateSettings { it.copy(radialVibrateEnabled = enabled) }
-
     fun setRadialVibrateStrength(strength: Int) =
         updateSettings {
             it.copy(radialVibrateStrength = ModulePreferences.coerceRadialVibrateStrength(strength))
