@@ -17,6 +17,7 @@ import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.core.view.isNotEmpty
+import io.github.mangi.flyna.config.ModulePreferences
 import io.github.mangi.flyna.window.AllAppsPanelGeometry
 import io.github.mangi.flyna.window.AllAppsPanelMotion
 
@@ -36,7 +37,7 @@ internal class ColorOsAllAppsWindow(
         (android.provider.Settings.Global.getInt(
             context.contentResolver,
             PANEL_SCALE_KEY,
-            90,
+            ModulePreferences.DEFAULT_PANEL_SCALE,
         ) / 100f).coerceIn(0.5f, 1f)
     private val card = content.createCard()
     private var attached = false

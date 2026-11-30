@@ -34,7 +34,7 @@ internal object ModulePreferences {
 
     fun coerceRadialVibrateStrength(value: Int): Int =
         value.coerceIn(MIN_RADIAL_VIBRATE_STRENGTH, MAX_RADIAL_VIBRATE_STRENGTH)
-    const val DEFAULT_PANEL_SCALE = 90
+    const val DEFAULT_PANEL_SCALE = 85
     const val MIN_PANEL_SCALE = 50
     const val MAX_PANEL_SCALE = 100
     const val KEY_MODULE_ENABLED = "enabled"

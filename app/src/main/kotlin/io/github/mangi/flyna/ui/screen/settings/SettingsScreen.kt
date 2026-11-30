@@ -219,6 +219,25 @@ internal fun SettingsScreen(
                             onCommit = onCornerArcWidthChange,
                         )
                     },
+                    CardItem("panelScale") {
+                        DpSliderPreference(
+                            icon = MiuixIcons.Glass.ZoomRing,
+                            confirmedValue = panelScalePercent,
+                            isUpdating = false,
+                            enabled = featuresEnabled,
+                            title = stringResource(R.string.panel_scale_title),
+                            valueRange =
+                                ModulePreferences.MIN_PANEL_SCALE..ModulePreferences.MAX_PANEL_SCALE,
+                            discreteSteps = true,
+                            isPercent = true,
+                            onPreviewUpdate = {},
+                            onPreviewFinish = {},
+                            onCommit = { percent ->
+                                panelScalePercent = percent
+                                onPanelScaleChange(percent)
+                            },
+                        )
+                    },
                 ),
             )
 
@@ -253,24 +272,6 @@ internal fun SettingsScreen(
                             startAction = { SettingIcon(MiuixIcons.Glass.SmallWindowFold, featuresEnabled) },
                         )
                     },
-                    CardItem("pauseLandscape") {
-                        SwitchPreference(
-                            checked = state.settings.pauseInLandscape,
-                            onCheckedChange = onPauseInLandscapeChange,
-                            title = stringResource(R.string.pause_in_landscape_title),
-                            enabled = featuresEnabled,
-                            startAction = { SettingIcon(MiuixIcons.Glass.RotateLeft, featuresEnabled) },
-                        )
-                    },
-                    CardItem("pauseGameMode") {
-                        SwitchPreference(
-                            checked = state.settings.pauseInGameMode,
-                            onCheckedChange = onPauseInGameModeChange,
-                            title = stringResource(R.string.pause_in_game_mode_title),
-                            enabled = featuresEnabled,
-                            startAction = { SettingIcon(MiuixIcons.Glass.GameConsole, featuresEnabled) },
-                        )
-                    },
                     CardItem("longPressMute") {
                         SwitchPreference(
                             checked = state.settings.longPressMuteEnabled,
@@ -298,23 +299,22 @@ internal fun SettingsScreen(
                             startAction = { SettingIcon(MiuixIcons.Glass.RotateLeft, featuresEnabled) },
                         )
                     },
-                    CardItem("panelScale") {
-                        DpSliderPreference(
-                            icon = MiuixIcons.Glass.ZoomRing,
-                            confirmedValue = panelScalePercent,
-                            isUpdating = false,
+                    CardItem("pauseLandscape") {
+                        SwitchPreference(
+                            checked = state.settings.pauseInLandscape,
+                            onCheckedChange = onPauseInLandscapeChange,
+                            title = stringResource(R.string.pause_in_landscape_title),
                             enabled = featuresEnabled,
-                            title = stringResource(R.string.panel_scale_title),
-                            valueRange =
-                                ModulePreferences.MIN_PANEL_SCALE..ModulePreferences.MAX_PANEL_SCALE,
-                            discreteSteps = true,
-                            isPercent = true,
-                            onPreviewUpdate = {},
-                            onPreviewFinish = {},
-                            onCommit = { percent ->
-                                panelScalePercent = percent
-                                onPanelScaleChange(percent)
-                            },
+                            startAction = { SettingIcon(MiuixIcons.Glass.RotateLeft, featuresEnabled) },
+                        )
+                    },
+                    CardItem("pauseGameMode") {
+                        SwitchPreference(
+                            checked = state.settings.pauseInGameMode,
+                            onCheckedChange = onPauseInGameModeChange,
+                            title = stringResource(R.string.pause_in_game_mode_title),
+                            enabled = featuresEnabled,
+                            startAction = { SettingIcon(MiuixIcons.Glass.GameConsole, featuresEnabled) },
                         )
                     },
                 ),

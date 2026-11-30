@@ -130,6 +130,9 @@ internal class ColorOsFreeformCoordinator(
     private var panelGuardPosted = false
     private var launcherPackage: String? = null
     private var panelAnchorPackage: String? = null
+    private var panelSwipeArmed = false
+    private var panelSwipeDownX = 0f
+    private var panelSwipeDownY = 0f
     private val panelGuard =
         object : Runnable {
             override fun run() {
@@ -380,6 +383,7 @@ internal class ColorOsFreeformCoordinator(
                                 entryCatalog.cancelLaunch()
                             }
                             enqueueWindowGestureEvent(event)
+                            handlePanelHomeGesture(event)
                         }
                         null
                     }
@@ -596,6 +600,42 @@ internal class ColorOsFreeformCoordinator(
         handler.postDelayed(panelGuard, PANEL_GUARD_INTERVAL_MS)
     }
 
+    /**
+     * 面板打开时，底部上滑（回桌面/上滑手势）立即收起面板。
+     * 桌面本身就在前台，靠前台包名分不出「上滑回桌面」，所以按手势轨迹判断。
+     */
+    private fun handlePanelHomeGesture(event: MotionEvent) {
+        if (!morePanelActive) {
+            panelSwipeArmed = false
+            return
+        }
+        val density = context.resources.displayMetrics.density
+        val screenHeight = context.resources.displayMetrics.heightPixels
+        val bottomZone = screenHeight - (HOME_GESTURE_ZONE_DP * density)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                panelSwipeArmed = event.y >= bottomZone
+                panelSwipeDownX = event.x
+                panelSwipeDownY = event.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!panelSwipeArmed) return
+                val upward = panelSwipeDownY - event.y
+                val horizontal = kotlin.math.abs(event.x - panelSwipeDownX)
+                if (upward >= HOME_GESTURE_DISTANCE_DP * density &&
+                    horizontal <= HOME_GESTURE_MAX_DRIFT_DP * density
+                ) {
+                    panelSwipeArmed = false
+                    logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME_GESTURE", null)
+                    morePanelActive = false
+                    sidebar.cancel()
+                    removeOverlay()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panelSwipeArmed = false
+        }
+    }
+
     /** 面板打开期间盯住前台任务：从别的应用回到桌面时才把面板收起。 */
     private fun shouldCloseForHome(): Boolean {
         val home = homePackage() ?: return false
@@ -778,7 +818,10 @@ internal class ColorOsFreeformCoordinator(
 
 
     private companion object {
-        const val PANEL_GUARD_INTERVAL_MS = 400L
+        const val PANEL_GUARD_INTERVAL_MS = 250L
+        const val HOME_GESTURE_ZONE_DP = 120f
+        const val HOME_GESTURE_DISTANCE_DP = 60f
+        const val HOME_GESTURE_MAX_DRIFT_DP = 220f
         const val CATALOG_THREAD_NAME = "Flyna-Catalog"
         const val OVERLAY_FAILURE_LOG_INTERVAL_MS = 10_000L
         val CRITICAL_PACKAGES =
