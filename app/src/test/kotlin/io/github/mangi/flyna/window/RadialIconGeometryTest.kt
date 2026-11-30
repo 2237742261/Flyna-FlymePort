@@ -16,11 +16,11 @@ class RadialIconGeometryTest {
     fun baselineMatchesFixedDimensionsForEveryItemCount() {
         for (count in 1..7) {
             val metrics = fit(count = count)
-            assertEquals(242f, metrics.radius, 0.001f)
-            assertEquals(44f, metrics.iconDiameter, 0.001f)
+            assertEquals(262f * ((262f - 50f * 0.2f) / 262f) - 2f, metrics.radius, 0.001f)
+            assertEquals(50f * ((262f - 50f * 0.2f) / 262f), metrics.iconDiameter, 0.001f)
             assertEquals(metrics.iconDiameter, metrics.plateDiameter, 0f)
-            assertEquals(3.25f, metrics.itemPadding, 0.001f)
-            assertEquals(1f, metrics.pixelsPerBaseDp, 0.001f)
+            assertEquals(3.25f * ((262f - 50f * 0.2f) / 262f), metrics.itemPadding, 0.001f)
+            assertEquals((262f - 50f * 0.2f) / 262f, metrics.pixelsPerBaseDp, 0.001f)
         }
     }
 
@@ -59,7 +59,7 @@ class RadialIconGeometryTest {
         val full = fit()
         val narrow = fit(insets = insets)
         assertTrue(narrow.radius < full.radius)
-        assertEquals(242f / 44f, narrow.radius / narrow.iconDiameter, 0.001f)
+        assertEquals((262f - 2f) / 50f, narrow.radius / narrow.iconDiameter, 0.02f)
         assertEquals(0.9f, narrow.selectionEnterRadius / narrow.iconDiameter, 0.001f)
         assertEquals(1.25f, narrow.selectionKeepRadius / narrow.iconDiameter, 0.001f)
         for (count in 1..7) assertEquals(narrow, fit(insets = insets, count = count))

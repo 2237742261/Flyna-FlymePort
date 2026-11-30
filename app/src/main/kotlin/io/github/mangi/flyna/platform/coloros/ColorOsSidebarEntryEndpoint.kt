@@ -48,6 +48,7 @@ internal class ColorOsSidebarEntryEndpoint(
                 sentFromUid != moduleUid()
             ) return
             val encoded = intent.getStringExtra(ModulePreferences.EXTRA_PINNED_TARGETS) ?: return
+            val innerEncoded = intent.getStringExtra(ModulePreferences.EXTRA_INNER_PINNED_TARGETS)
             configuration.override(
                 configuration.snapshot.copy(
                     enabled = intent.getBooleanExtra(
@@ -58,7 +59,17 @@ internal class ColorOsSidebarEntryEndpoint(
                         ModulePreferences.EXTRA_PINS_SAVED,
                         configuration.snapshot.pinsSaved,
                     ),
-                    pinnedTargets = PinnedTargetCodec.decodeList(encoded),
+                    pinnedTargets = PinnedTargetCodec.decodeList(
+                        encoded,
+                        ModulePreferences.MAX_OUTER_PINNED_APPS,
+                    ),
+                    innerPinsSaved = intent.getBooleanExtra(
+                        ModulePreferences.EXTRA_INNER_PINS_SAVED,
+                        configuration.snapshot.innerPinsSaved,
+                    ),
+                    innerPinnedTargets = innerEncoded?.let {
+                        PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_APPS)
+                    } ?: configuration.snapshot.innerPinnedTargets,
                 ),
             )
         }

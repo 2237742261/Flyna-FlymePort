@@ -69,6 +69,9 @@ internal class FlynaViewModel(private val container: AppContainer) : ViewModel()
 
     fun setPinnedTargets(targets: List<PinnedTarget>) = frameworkRepository.setPinnedTargets(targets)
 
+    fun setInnerPinnedTargets(targets: List<PinnedTarget>) =
+        frameworkRepository.setInnerPinnedTargets(targets)
+
     fun requestMissingScopes() = frameworkRepository.requestMissingScopes()
 
     fun refreshSidebarCatalog(force: Boolean = true) = sidebarRepository.refresh(force = force)

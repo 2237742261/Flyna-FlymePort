@@ -82,7 +82,14 @@ internal class ColorOsFreeformCoordinator(
                     sentFromUid != moduleUid()
                 ) return
                 val encoded = intent.getStringExtra(ModulePreferences.EXTRA_PINNED_TARGETS) ?: return
-                val targets = PinnedTargetCodec.decodeList(encoded)
+                val targets = PinnedTargetCodec.decodeList(
+                    encoded,
+                    ModulePreferences.MAX_OUTER_PINNED_APPS,
+                )
+                val innerEncoded = intent.getStringExtra(ModulePreferences.EXTRA_INNER_PINNED_TARGETS)
+                val innerTargets = innerEncoded?.let {
+                    PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_APPS)
+                }
                 configuration.override(
                     configuration.snapshot.copy(
                         enabled = intent.getBooleanExtra(
@@ -94,6 +101,11 @@ internal class ColorOsFreeformCoordinator(
                             configuration.snapshot.pinsSaved,
                         ),
                         pinnedTargets = targets,
+                        innerPinsSaved = intent.getBooleanExtra(
+                            ModulePreferences.EXTRA_INNER_PINS_SAVED,
+                            configuration.snapshot.innerPinsSaved,
+                        ),
+                        innerPinnedTargets = innerTargets ?: configuration.snapshot.innerPinnedTargets,
                     ),
                 )
             }
@@ -124,6 +136,7 @@ internal class ColorOsFreeformCoordinator(
             environmentState.observe { applySettings(configuration.snapshot) }
             registerPackageObserver()
             registerPinnedTargetsObserver()
+            registerPanelScaleObserver()
             configuration.observe {
                 handler.post { applySettings(configuration.snapshot) }
             }
@@ -145,6 +158,37 @@ internal class ColorOsFreeformCoordinator(
             context.registerReceiver(packageReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } catch (exception: RuntimeException) {
             logger(Log.WARN, "PACKAGE_OBSERVER_UNAVAILABLE", exception)
+        }
+    }
+
+    /** 设置页的面板缩放滑块通过广播交给 system_server 写入 Settings.Global；面板进程只读该值。 */
+    private val panelScaleReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                val percent = intent?.getIntExtra(ModulePreferences.EXTRA_PANEL_SCALE, -1) ?: return
+                if (percent !in ModulePreferences.MIN_PANEL_SCALE..ModulePreferences.MAX_PANEL_SCALE) return
+                try {
+                    android.provider.Settings.Global.putInt(
+                        context.contentResolver,
+                        ModulePreferences.KEY_PANEL_SCALE,
+                        percent,
+                    )
+                    logger(Log.INFO, "PANEL_SCALE_SET " + percent, null)
+                } catch (exception: RuntimeException) {
+                    logger(Log.WARN, "PANEL_SCALE_WRITE_FAILED", exception)
+                }
+            }
+        }
+
+    private fun registerPanelScaleObserver() {
+        try {
+            context.registerReceiver(
+                panelScaleReceiver,
+                IntentFilter(ModulePreferences.ACTION_PANEL_SCALE),
+                Context.RECEIVER_EXPORTED,
+            )
+        } catch (exception: RuntimeException) {
+            logger(Log.WARN, "PANEL_SCALE_OBSERVER_UNAVAILABLE", exception)
         }
     }
 
@@ -172,16 +216,21 @@ internal class ColorOsFreeformCoordinator(
     private fun applySettings(settings: ModuleSettingsSnapshot) {
         val selectionChanged =
             settings.pinsSaved != lastSettings.pinsSaved ||
-                settings.pinnedTargets != lastSettings.pinnedTargets
+                settings.pinnedTargets != lastSettings.pinnedTargets ||
+                settings.innerPinsSaved != lastSettings.innerPinsSaved ||
+                settings.innerPinnedTargets != lastSettings.innerPinnedTargets
         if (settings != lastSettings) inputEndpoint.invalidate()
         lastSettings = settings
         if (environmentState.isGestureAllowed(refreshKeyguard = true) && (settings.leftCornerEnabled || settings.rightCornerEnabled)) {
             val resuming = !inputEnabled
             inputEnabled = true
-            if ((resuming || selectionChanged) && settings.pinnedTargets.any { it is PinnedTarget.Sidebar }) entryCatalog.refresh()
+            val sidebarPins = settings.pinnedTargets + settings.innerPinnedTargets
+            if ((resuming || selectionChanged) && sidebarPins.any { it is PinnedTarget.Sidebar }) entryCatalog.refresh()
             registerPointerListener()
-            if (resuming || selectionChanged || !catalogSnapshot.matches(settings) || catalogSnapshot.radialApps.isEmpty()) {
-                appCatalog.refresh(settings, reloadApps = resuming || selectionChanged || catalogSnapshot.radialApps.isEmpty())
+            val catalogEmpty =
+                catalogSnapshot.radialApps.isEmpty() && catalogSnapshot.innerApps.isEmpty()
+            if (resuming || selectionChanged || !catalogSnapshot.matches(settings) || catalogEmpty) {
+                appCatalog.refresh(settings, reloadApps = resuming || selectionChanged || catalogEmpty)
             }
         } else {
             sidebar.cancel()

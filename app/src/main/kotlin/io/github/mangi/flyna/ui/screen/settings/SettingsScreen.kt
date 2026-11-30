@@ -12,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -20,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -80,6 +82,7 @@ internal fun SettingsScreen(
     onHandleSwipeUpToMiniEnabledChange: (Boolean) -> Unit,
     onPauseInLandscapeChange: (Boolean) -> Unit,
     onPauseInGameModeChange: (Boolean) -> Unit,
+    onPanelScaleChange: (Int) -> Unit,
     onNavigateTheme: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -89,6 +92,18 @@ internal fun SettingsScreen(
     val backdrop = rememberBlurBackdrop()
     val pageBackdrop = LocalPageBackdrop.current
     val featuresEnabled = state.canChangeSettings && state.settings.enabled
+    val context = LocalContext.current
+    var panelScalePercent by remember {
+        mutableIntStateOf(
+            runCatching {
+                android.provider.Settings.Global.getInt(
+                    context.contentResolver,
+                    ModulePreferences.KEY_PANEL_SCALE,
+                    ModulePreferences.DEFAULT_PANEL_SCALE,
+                )
+            }.getOrDefault(ModulePreferences.DEFAULT_PANEL_SCALE),
+        )
+    }
 
     val selectedSideIndex = when {
         state.settings.leftCornerEnabled && !state.settings.rightCornerEnabled -> 1
@@ -252,6 +267,25 @@ internal fun SettingsScreen(
                             startAction = { SettingIcon(MiuixIcons.Glass.GameConsole, featuresEnabled) },
                         )
                     },
+                    CardItem("panelScale") {
+                        DpSliderPreference(
+                            icon = MiuixIcons.Glass.ZoomRing,
+                            confirmedValue = panelScalePercent,
+                            isUpdating = false,
+                            enabled = featuresEnabled,
+                            title = stringResource(R.string.panel_scale_title),
+                            valueRange =
+                                ModulePreferences.MIN_PANEL_SCALE..ModulePreferences.MAX_PANEL_SCALE,
+                            discreteSteps = true,
+                            isPercent = true,
+                            onPreviewUpdate = {},
+                            onPreviewFinish = {},
+                            onCommit = { percent ->
+                                panelScalePercent = percent
+                                onPanelScaleChange(percent)
+                            },
+                        )
+                    },
                 ),
             )
 
@@ -312,6 +346,7 @@ private fun DpSliderPreference(
     title: String,
     valueRange: IntRange,
     discreteSteps: Boolean,
+    isPercent: Boolean = false,
     onPreviewUpdate: (Float) -> Unit,
     onPreviewFinish: () -> Unit,
     onCommit: (Int) -> Unit,
@@ -344,7 +379,12 @@ private fun DpSliderPreference(
         },
         title = title,
         startAction = { SettingIcon(icon, enabled) },
-        valueText = stringResource(R.string.dp_value, draftValue.roundToInt()),
+        valueText =
+            if (isPercent) {
+                stringResource(R.string.percent_value, draftValue.roundToInt())
+            } else {
+                stringResource(R.string.dp_value, draftValue.roundToInt())
+            },
         enabled = enabled,
         valueRange = minValue..maxValue,
         steps = steps,

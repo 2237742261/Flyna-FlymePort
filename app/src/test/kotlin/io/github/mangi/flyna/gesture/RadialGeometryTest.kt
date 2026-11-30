@@ -54,4 +54,36 @@ class RadialGeometryTest {
         assertTrue(right.itemCenters.last().y > right.itemCenters.dropLast(1).maxOf { it.y })
     }
 
+    @Test
+    fun iconRadiusHitTestRequiresThePointerInsideTheIcon() {
+        val layout = RadialGeometry.layout(CornerSide.Left, 1000f, 2000f, 400f, 7)
+        val center = layout.itemCenters[2]
+        val iconRadius = 22f
+
+        assertEquals(2, RadialGeometry.selection(layout, center.x + 18f, center.y, null, 400f, 400f, iconRadius))
+        assertNull(RadialGeometry.selection(layout, center.x + 30f, center.y, null, 400f, 400f, iconRadius))
+        // 已选中时保留少量粘性，避免在图标边缘抖动。
+        assertEquals(2, RadialGeometry.selection(layout, center.x + 26f, center.y, 2, 400f, 400f, iconRadius))
+    }
+
+    @Test
+    fun innerRingSharesAngularOrderButUsesItsOwnRadius() {
+        val layout = RadialGeometry.layoutRings(
+            side = CornerSide.Left,
+            width = 1000f,
+            height = 2000f,
+            outerRadius = 400f,
+            outerCount = 7,
+            innerRadius = 300f,
+            innerCount = 3,
+        )
+        assertEquals(10, layout.itemCenters.size)
+        val outerLast = layout.itemCenters[6]
+        val innerFirst = layout.itemCenters[7]
+        val distance = { point: GesturePoint ->
+            kotlin.math.hypot(point.x - layout.origin.x, point.y - layout.origin.y)
+        }
+        assertEquals(400f, distance(outerLast), 0.01f)
+        assertEquals(300f, distance(innerFirst), 0.01f)
+    }
 }

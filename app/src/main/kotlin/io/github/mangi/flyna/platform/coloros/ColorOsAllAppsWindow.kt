@@ -31,6 +31,13 @@ internal class ColorOsAllAppsWindow(
     private val onFailure: (Exception) -> Unit,
 ) {
     private val manager = context.getSystemService(WindowManager::class.java)
+    /** 面板整体等比缩放比例（移植自 Flyme 小窗的 panelScale）；50-100，存 Settings.Global。 */
+    private val panelScale: Float =
+        (android.provider.Settings.Global.getInt(
+            context.contentResolver,
+            PANEL_SCALE_KEY,
+            90,
+        ) / 100f).coerceIn(0.5f, 1f)
     private val card = content.createCard()
     private var attached = false
     private var closed = false
@@ -145,11 +152,11 @@ internal class ColorOsAllAppsWindow(
                 card.isLayoutRequested || card.width != layout.width || card.height != layout.height ||
                 card.left != layout.leftMargin || card.top != layout.topMargin || !content.attachBlur()
             ) return false
-            card.pivotX = card.width / 2f
+            card.pivotX = if (leftSide) 0f else card.width.toFloat()
             card.pivotY = card.height / 2f
             val initial = AllAppsPanelMotion.enter(0f)
-            card.scaleX = initial.scale
-            card.scaleY = initial.scale
+            card.scaleX = initial.scale * panelScale
+            card.scaleY = initial.scale * panelScale
             content.view.alpha = initial.alpha
             card.alpha = 1f
             card.visibility = View.VISIBLE
@@ -258,10 +265,10 @@ internal class ColorOsAllAppsWindow(
         // 材质底色不参与入场渐变，只有内容淡入；避免暗色桌面透入后再变亮。
         card.alpha = if (exiting) frame.alpha else 1f
         content.view.alpha = if (exiting) 1f else frame.alpha
-        card.pivotX = card.width / 2f
+        card.pivotX = if (leftSide) 0f else card.width.toFloat()
         card.pivotY = card.height / 2f
-        card.scaleX = frame.scale
-        card.scaleY = frame.scale
+        card.scaleX = frame.scale * panelScale
+        card.scaleY = frame.scale * panelScale
         content.updateBlur(if (exiting) frame.alpha else 1f)
         if (exiting && (frame.alpha <= AllAppsPanelMotion.EXIT_ALPHA_THRESHOLD || elapsed >= AllAppsPanelMotion.MAX_DURATION_MS)) {
             finishExit()
@@ -276,8 +283,8 @@ internal class ColorOsAllAppsWindow(
         entering = false
         card.alpha = 1f
         content.view.alpha = 1f
-        card.scaleX = 1f
-        card.scaleY = 1f
+        card.scaleX = panelScale
+        card.scaleY = panelScale
         content.updateBlur(1f)
         if (!notified) {
             notified = true
@@ -322,5 +329,10 @@ internal class ColorOsAllAppsWindow(
             onFailure(exception)
             dispose()
         }
+    }
+
+    private companion object {
+        /** 面板缩放比例由设置广播写入；与 Flyme 版语义一致，50-100。 */
+        const val PANEL_SCALE_KEY = "flyna_panel_scale"
     }
 }

@@ -38,6 +38,8 @@ internal data class FlynaBackupPayload(
         val cornerArcWidthDp: Int = ModulePreferences.DEFAULT_CORNER_ARC_WIDTH_DP,
         val pinsSaved: Boolean = false,
         val pinnedTargets: String = "",
+        val innerPinsSaved: Boolean = false,
+        val innerPinnedTargets: String = "",
         val outsideTapCloseMode: Int = ModulePreferences.DEFAULT_OUTSIDE_TAP_CLOSE_MODE.storedValue,
         val handleSwipeUpToMiniEnabled: Boolean = ModulePreferences.DEFAULT_HANDLE_SWIPE_UP_TO_MINI_ENABLED,
         val pauseInLandscape: Boolean = ModulePreferences.DEFAULT_PAUSE_IN_LANDSCAPE,
@@ -84,7 +86,19 @@ internal object SettingsBackupCodec {
                     cornerArcWidthDp = settings.cornerArcWidthDp,
                     pinsSaved = settings.pinsSaved,
                     pinnedTargets = if (settings.pinsSaved) {
-                        PinnedTargetCodec.encodeList(settings.pinnedTargets)
+                        PinnedTargetCodec.encodeList(
+                            settings.pinnedTargets,
+                            ModulePreferences.MAX_OUTER_PINNED_APPS,
+                        )
+                    } else {
+                        ""
+                    },
+                    innerPinsSaved = settings.innerPinsSaved,
+                    innerPinnedTargets = if (settings.innerPinsSaved) {
+                        PinnedTargetCodec.encodeList(
+                            settings.innerPinnedTargets,
+                            ModulePreferences.MAX_INNER_PINNED_APPS,
+                        )
                     } else {
                         ""
                     },
@@ -120,7 +134,21 @@ internal object SettingsBackupCodec {
         )
         val moduleSettings = payload.module?.let { m ->
             val bothDisabled = !m.leftCornerEnabled && !m.rightCornerEnabled
-            val targets = if (m.pinsSaved) PinnedTargetCodec.decodeList(m.pinnedTargets) else emptyList()
+            val targets =
+                if (m.pinsSaved) {
+                    PinnedTargetCodec.decodeList(m.pinnedTargets, ModulePreferences.MAX_OUTER_PINNED_APPS)
+                } else {
+                    emptyList()
+                }
+            val innerTargets =
+                if (m.innerPinsSaved) {
+                    PinnedTargetCodec.decodeList(
+                        m.innerPinnedTargets,
+                        ModulePreferences.MAX_INNER_PINNED_APPS,
+                    )
+                } else {
+                    emptyList()
+                }
             ModuleSettingsSnapshot(
                 enabled = m.enabled,
                 leftCornerEnabled = if (bothDisabled) true else m.leftCornerEnabled,
@@ -129,6 +157,8 @@ internal object SettingsBackupCodec {
                 cornerArcWidthDp = ModulePreferences.coerceCornerArcWidthDp(m.cornerArcWidthDp),
                 pinsSaved = m.pinsSaved,
                 pinnedTargets = targets,
+                innerPinsSaved = m.innerPinsSaved,
+                innerPinnedTargets = innerTargets,
                 outsideTapCloseMode = OutsideTapCloseMode.fromStoredValue(m.outsideTapCloseMode),
                 handleSwipeUpToMiniEnabled = m.handleSwipeUpToMiniEnabled,
                 pauseInLandscape = m.pauseInLandscape,

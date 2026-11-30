@@ -144,7 +144,7 @@ internal class CornerRadialOverlayView(
         handoffMetrics = null
         panelProgress = 0f
         exitProgress = 0f
-        resetSelectionRings(catalog.radialApps.size + 1)
+        resetSelectionRings(catalog.radialApps.size + catalog.innerApps.size + 1)
 
         // 挂载前先同步当前窗口尺寸与 Insets，避免首帧与 Insets 到达后圆心位置跳变。
         val windowMetrics = context.getSystemService(WindowManager::class.java)?.currentWindowMetrics
@@ -172,6 +172,7 @@ internal class CornerRadialOverlayView(
         if (disposed || dismissing || panelMode) return
         // 只替换同一批应用的图像，不在滑选途中交换目标或重置入场动画。
         if (catalog.radialApps.map { it.target } != next.radialApps.map { it.target }) return
+        if (catalog.innerApps.map { it.target } != next.innerApps.map { it.target }) return
         catalog = next
         radialCanvas.invalidate()
     }
@@ -194,17 +195,25 @@ internal class CornerRadialOverlayView(
 
     fun finishGesture() {
         val selection = selectedIndex
+        val outerApps = catalog.radialApps
+        val innerApps = catalog.innerApps
+        val entry = when {
+            selection == null -> null
+            selection < outerApps.size -> outerApps[selection]
+            selection == outerApps.size -> null
+            else -> innerApps.getOrNull(selection - outerApps.size - 1)
+        }
         when {
             selection == null -> dismissAnimated()
-            selection < catalog.radialApps.size -> {
-                val entry = catalog.radialApps[selection]
+            selection == outerApps.size -> showMorePanel()
+            entry != null -> {
                 if (entry.target is PinnedTarget.App) {
                     commitImmediateAndFade(entry)
                 } else {
                     dismissAnimated(entry)
                 }
             }
-            else -> showMorePanel()
+            else -> dismissAnimated()
         }
     }
 
@@ -424,7 +433,7 @@ internal class CornerRadialOverlayView(
                 safeInsets = safeInsets,
                 systemIconSize = systemIconSize(),
                 density = resources.displayMetrics.density,
-                radialItemCount = catalog.radialApps.size + 1,
+                radialItemCount = catalog.radialApps.size + catalog.innerApps.size + 1,
                 radialInsets = radialInsets,
                 fontScale = resources.configuration.fontScale,
                 panelItemCount = catalog.panelAppCount,
@@ -432,14 +441,13 @@ internal class CornerRadialOverlayView(
             )
         metrics = nextMetrics
         layout =
-            RadialGeometry.layout(
-                side = side,
-                width = safeWidth,
-                height = safeHeight,
-                offsetX = radialInsets.left,
-                offsetY = radialInsets.top,
-                radius = nextMetrics.radial.radius,
-                itemCount = catalog.radialApps.size + 1,
+            RadialGeometry.layoutRings(
+                side = side, width = safeWidth, height = safeHeight,
+                offsetX = radialInsets.left, offsetY = radialInsets.top,
+                outerRadius = nextMetrics.radial.radius,
+                outerCount = catalog.radialApps.size + 1,
+                innerRadius = nextMetrics.radial.innerRadius,
+                innerCount = catalog.innerApps.size,
             )
         if (!panelMode && !dismissing) updateGestureFromLatestPoint()
         radialCanvas.invalidate()
@@ -456,6 +464,7 @@ internal class CornerRadialOverlayView(
                 previous = selectedIndex,
                 enterRadius = currentMetrics.radial.selectionEnterRadius,
                 keepRadius = currentMetrics.radial.selectionKeepRadius,
+                iconRadius = currentMetrics.radial.iconDiameter / 2f,
             )
         if (next == selectedIndex) return
         selectedIndex = next
@@ -810,11 +819,19 @@ internal class CornerRadialOverlayView(
             val direction = if (radialLayout.side == CornerSide.Left) 1f else -1f
             val overshootScale = direction * RadialEntryMotion.HORIZONTAL_OVERSHOOT_DP * visualMetrics.pixelsPerBaseDp
             val radialApps = catalog.radialApps
+            val innerApps = catalog.innerApps
+            val outerCount = radialApps.size + 1
 
             for (index in 0 until itemCount) {
                 val destination = radialLayout.itemCenters[index]
-                val slot = (itemCount - index - 1).coerceAtLeast(0)
-                val itemEntry = RadialEntryMotion.sampleItem(entryProgress, slot, itemCount)
+                val inOuter = index < outerCount
+                val slot = if (inOuter) {
+                    (outerCount - index - 1).coerceAtLeast(0)
+                } else {
+                    (innerApps.size - (index - outerCount) - 1).coerceAtLeast(0)
+                }
+                val ringCount = if (inOuter) outerCount else innerApps.size
+                val itemEntry = RadialEntryMotion.sampleItem(entryProgress, slot, ringCount)
                 val motion =
                     if (cancelSample == null) {
                         itemEntry
@@ -849,22 +866,28 @@ internal class CornerRadialOverlayView(
                 val overshoot = overshootScale * motion.horizontalOvershoot
                 val centerX = radialLayout.origin.x + rotatedDx * motion.radialProgress + overshoot
                 val centerY = radialLayout.origin.y + rotatedDy * motion.radialProgress
-                val scale = motion.iconScale * contentScale
+                val ringProgress = itemRingValues.getOrNull(index) ?: 0f
+                val scale =
+                    motion.iconScale * contentScale *
+                        (1f + RadialIconGeometry.selectionGrowthAt(index, radialApps.size + 1) * ringProgress)
                 val diameter = visualMetrics.iconDiameter * scale
                 if (diameter <= 0f) continue
 
-                val ringProgress = itemRingValues.getOrNull(index) ?: 0f
                 canvas.save()
                 canvas.rotate(-direction * motion.rotationDegrees, centerX, centerY)
 
-                if (index < radialApps.size) {
-                    val entry = radialApps[index]
-                    drawCircularIcon(canvas, entry.icon, centerX, centerY, diameter, itemAlpha)
+                val appEntry = when {
+                    index < radialApps.size -> radialApps[index]
+                    index > radialApps.size -> innerApps.getOrNull(index - outerCount)
+                    else -> null
+                }
+                if (appEntry != null) {
+                    drawCircularIcon(canvas, appEntry.icon, centerX, centerY, diameter, itemAlpha)
                     drawIconFinish(canvas, centerX, centerY, diameter, itemAlpha)
                     drawSelectionRing(canvas, centerX, centerY, diameter, scale, visualMetrics.itemPadding, ringProgress, itemAlpha)
-                    entry.badge?.let { badge ->
+                    appEntry.badge?.let { badge ->
                         val offsetFraction =
-                            if (radialLayout.side == CornerSide.Left) entry.badgeLeftOffsetFraction else 0f
+                            if (radialLayout.side == CornerSide.Left) appEntry.badgeLeftOffsetFraction else 0f
                         drawBadge(canvas, badge, centerX, centerY, diameter, itemAlpha, offsetFraction)
                     }
                 } else {
@@ -986,17 +1009,22 @@ internal class CornerRadialOverlayView(
                 Shader.TileMode.CLAMP,
             )
             val rimWidth = baseDiameter * MORE_RIM_WIDTH_FRACTION
-            val transparentRim = colors.moreRim and 0x00FFFFFF
             moreRimPaint.strokeWidth = rimWidth
-            moreRimPaint.shader = LinearGradient(
-                0f,
-                -radius,
-                0f,
-                radius,
-                intArrayOf(colors.moreRim, transparentRim, colors.moreRim),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP,
-            )
+            if (colors.moreRimSolid) {
+                moreRimPaint.shader = null
+                moreRimPaint.color = colors.moreRim
+            } else {
+                val transparentRim = colors.moreRim and 0x00FFFFFF
+                moreRimPaint.shader = LinearGradient(
+                    0f,
+                    -radius,
+                    0f,
+                    radius,
+                    intArrayOf(colors.moreRim, transparentRim, colors.moreRim),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
             moreDotPaint.color = colors.moreDot
         }
 

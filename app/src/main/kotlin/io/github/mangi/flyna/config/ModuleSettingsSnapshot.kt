@@ -10,6 +10,8 @@ internal data class ModuleSettingsSnapshot(
     val cornerArcWidthDp: Int = ModulePreferences.DEFAULT_CORNER_ARC_WIDTH_DP,
     val pinsSaved: Boolean = false,
     val pinnedTargets: List<PinnedTarget> = emptyList(),
+    val innerPinsSaved: Boolean = false,
+    val innerPinnedTargets: List<PinnedTarget> = emptyList(),
     val outsideTapCloseMode: OutsideTapCloseMode =
         ModulePreferences.DEFAULT_OUTSIDE_TAP_CLOSE_MODE,
     val handleSwipeUpToMiniEnabled: Boolean =
@@ -46,10 +48,18 @@ internal data class ModuleSettingsSnapshot(
         if (pinsSaved) {
             editor.putString(
                 ModulePreferences.KEY_PINNED_TARGETS,
-                PinnedTargetCodec.encodeList(pinnedTargets),
+                PinnedTargetCodec.encodeList(pinnedTargets, ModulePreferences.MAX_OUTER_PINNED_APPS),
             )
         } else {
             editor.remove(ModulePreferences.KEY_PINNED_TARGETS)
+        }
+        if (innerPinsSaved) {
+            editor.putString(
+                ModulePreferences.KEY_INNER_PINNED_TARGETS,
+                PinnedTargetCodec.encodeList(innerPinnedTargets, ModulePreferences.MAX_INNER_PINNED_APPS),
+            )
+        } else if (innerPinnedTargets.isEmpty()) {
+            editor.remove(ModulePreferences.KEY_INNER_PINNED_TARGETS)
         }
         editor.remove(ModulePreferences.KEY_CORNER_PINS)
         return editor
@@ -98,6 +108,16 @@ internal data class ModuleSettingsSnapshot(
             } else {
                 PinnedTargetCodec.decodeLegacy(preferences.getString(ModulePreferences.KEY_CORNER_PINS, "").orEmpty())
             }
+            val innerPinsSaved = preferences.contains(ModulePreferences.KEY_INNER_PINNED_TARGETS)
+            val innerPins =
+                if (innerPinsSaved) {
+                    PinnedTargetCodec.decodeList(
+                        preferences.getString(ModulePreferences.KEY_INNER_PINNED_TARGETS, "").orEmpty(),
+                        ModulePreferences.MAX_INNER_PINNED_APPS,
+                    )
+                } else {
+                    emptyList()
+                }
             val bothCornersDisabled = !leftEnabled && !rightEnabled
             return ModuleSettingsSnapshot(
                 enabled = enabled,
@@ -109,6 +129,8 @@ internal data class ModuleSettingsSnapshot(
                 ),
                 pinsSaved = pinsSaved,
                 pinnedTargets = pins,
+                innerPinsSaved = innerPinsSaved,
+                innerPinnedTargets = innerPins,
                 outsideTapCloseMode = outsideTapCloseMode,
                 handleSwipeUpToMiniEnabled = handleSwipeUpToMiniEnabled,
                 pauseInLandscape = preferences.getBoolean(

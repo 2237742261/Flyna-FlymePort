@@ -26,22 +26,11 @@ internal object RadialEntryMotion {
     private const val MIN_ARC_FAN_DEGREES = 2f
     private const val MAX_ARC_FAN_DEGREES = 8f
     private const val START_RADIAL_PROGRESS = 0.72f
-    private const val START_ROTATION_DEGREES = -6f
-    private const val HANDOFF_ROTATION_DEGREES = 1.2f
-    private const val START_ICON_SCALE = 0.84f
-    private const val PEAK_ICON_SCALE = 1.016f
-    private const val PEAK_OVERSHOOT_FRACTION = 0.38f
 
     // 展开段全通道保持 y1=0f 与 y2=1f，保证起势柔和并在交界处平滑收峰。
     private val fade = CubicMotionCurve(0.18f, 0f, 0.32f, 1f)
-    private val expandRotation = CubicMotionCurve(0.20f, 0f, 0.32f, 1f)
-    private val expandScale = CubicMotionCurve(0.18f, 0f, 0.28f, 1f)
     private val expandPosition = CubicMotionCurve(0.20f, 0f, 0.26f, 1f)
     private val expandArc = CubicMotionCurve(0.20f, 0f, 0.28f, 1f)
-    private val expandOvershoot = CubicMotionCurve(0.20f, 0f, 0.34f, 1f)
-    private val reboundRotation = CubicMotionCurve(0.26f, 0f, 0.48f, 1f)
-    private val reboundScale = CubicMotionCurve(0.26f, 0f, 0.48f, 1f)
-    private val reboundPosition = CubicMotionCurve(0.28f, 0f, 0.46f, 1f)
     private val selection = CubicMotionCurve(0.33f, 0f, 0.66f, 1f)
 
     fun sample(linearProgress: Float, angularSpanDegrees: Float = 0f): RadialEntryVisuals {
@@ -51,25 +40,21 @@ internal object RadialEntryMotion {
             val progress = elapsed / EXPANSION_MILLIS
             val travel = expandPosition.sample(progress)
             val arcTravel = expandArc.sample(progress)
-            val scaleRange = PEAK_ICON_SCALE - START_ICON_SCALE
-            val rotationSpan = HANDOFF_ROTATION_DEGREES - START_ROTATION_DEGREES
             return RadialEntryVisuals(
                 contentAlpha = fade.sample(progress),
                 radialProgress = START_RADIAL_PROGRESS + (1f - START_RADIAL_PROGRESS) * travel,
-                horizontalOvershoot = PEAK_OVERSHOOT_FRACTION * expandOvershoot.sample(progress),
-                rotationDegrees = START_ROTATION_DEGREES + rotationSpan * expandRotation.sample(progress),
-                iconScale = START_ICON_SCALE + scaleRange * expandScale.sample(progress),
+                horizontalOvershoot = 0f,
+                rotationDegrees = 0f,
+                iconScale = 1f,
                 angularOffsetDegrees = safeSpan * (1f - arcTravel),
             )
         }
-        val progress = (elapsed - EXPANSION_MILLIS) / REBOUND_MILLIS
-        val settleScale = PEAK_ICON_SCALE - 1f
         return RadialEntryVisuals(
             contentAlpha = 1f,
             radialProgress = 1f,
-            horizontalOvershoot = PEAK_OVERSHOOT_FRACTION * (1f - reboundPosition.sample(progress)),
-            rotationDegrees = HANDOFF_ROTATION_DEGREES * (1f - reboundRotation.sample(progress)),
-            iconScale = 1f + settleScale * (1f - reboundScale.sample(progress)),
+            horizontalOvershoot = 0f,
+            rotationDegrees = 0f,
+            iconScale = 1f,
             angularOffsetDegrees = 0f,
         )
     }

@@ -52,4 +52,12 @@ class PinnedTargetCodecTest {
         assertEquals(emptyList<PinnedTarget>(), PinnedTargetCodec.decodeList(""))
         assertEquals(emptyList<PinnedTarget>(), PinnedTargetCodec.decodeList("unknown"))
     }
+
+    @Test
+    fun normalizeHonoursTheRingLimit() {
+        val targets = (1..8).map { PinnedTarget.App("com.example.p$it", "com.example.p$it.Main") }
+        assertEquals(6, PinnedTargetCodec.normalize(targets, ModulePreferences.MAX_OUTER_PINNED_APPS).size)
+        assertEquals(5, PinnedTargetCodec.normalize(targets, ModulePreferences.MAX_INNER_PINNED_APPS).size)
+        assertEquals(11, ModulePreferences.MAX_PINNED_APPS)
+    }
 }

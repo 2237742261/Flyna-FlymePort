@@ -111,6 +111,7 @@ internal fun PinnedAppsScreen(
     onRefreshCatalog: (Boolean) -> Unit,
     onCancelCatalog: () -> Unit,
     onPinnedTargetsChange: (List<PinnedTarget>) -> Unit,
+    onInnerPinnedTargetsChange: (List<PinnedTarget>) -> Unit,
 ) {
     val refreshCatalog by rememberUpdatedState(onRefreshCatalog)
     val cancelCatalog by rememberUpdatedState(onCancelCatalog)
@@ -126,19 +127,25 @@ internal fun PinnedAppsScreen(
     var searchExpanded by remember { mutableStateOf(false) }
     var clearDialogVisible by remember { mutableStateOf(false) }
     var limitPulseTick by remember { mutableIntStateOf(0) }
+    // 0 = 外圈，1 = 内圈；两圈各自独立配置。
+    var ringIndex by remember { mutableIntStateOf(0) }
 
     // 拖动或增删后的本地顺序；远端配置回读同步前以它为准，避免视觉闪回旧顺序。
     var localOrder by remember { mutableStateOf<List<PinnedTarget>?>(null) }
     LaunchedEffect(state.canChangeSettings, state.issue) {
         if (!state.canChangeSettings || state.issue != null) localOrder = null
     }
-    val pinned = state.settings.pinnedTargets
-    LaunchedEffect(pinned) {
+    val pinned =
+        if (ringIndex == 0) state.settings.pinnedTargets else state.settings.innerPinnedTargets
+    LaunchedEffect(pinned, ringIndex) {
         if (localOrder != null && pinned == localOrder) localOrder = null
     }
     val displayed = localOrder ?: pinned
     val addedSet = remember(displayed) { displayed.toSet() }
-    val atLimit = displayed.size >= ModulePreferences.MAX_PINNED_APPS
+    val maxCount =
+        if (ringIndex == 0) ModulePreferences.MAX_OUTER_PINNED_APPS
+        else ModulePreferences.MAX_INNER_PINNED_APPS
+    val atLimit = displayed.size >= maxCount
 
     val isWideScreen = rememberIsWideScreen()
     val gridColumns = if (isWideScreen) 6 else 4
@@ -154,15 +161,17 @@ internal fun PinnedAppsScreen(
         localOrder = updated
         if (updated == pinned) {
             localOrder = null
-        } else {
+        } else if (ringIndex == 0) {
             onPinnedTargetsChange(updated)
+        } else {
+            onInnerPinnedTargetsChange(updated)
         }
     }
     val handleToggle: (SelectableEntry) -> Unit = { entry ->
         val result = togglePinnedTarget(
             current = displayed,
             target = entry.target,
-            maxCount = ModulePreferences.MAX_PINNED_APPS,
+            maxCount = maxCount,
         )
         if (result.reachedLimit) {
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -180,6 +189,11 @@ internal fun PinnedAppsScreen(
     val blurEnabled = LocalBlurEnabled.current
     val searchBarAlpha = rememberGlassSearchBarAlpha(searchExpanded)
 
+    val ringOuterLabel = stringResource(R.string.pinned_ring_outer)
+    val ringInnerLabel = stringResource(R.string.pinned_ring_inner)
+    val ringLabels = remember(ringOuterLabel, ringInnerLabel) {
+        listOf(ringOuterLabel, ringInnerLabel)
+    }
     val appsTabLabel = stringResource(R.string.pinned_tab_apps)
     val shortcutsTabLabel = stringResource(R.string.pinned_tab_shortcuts)
     val tabLabels = remember(appsTabLabel, shortcutsTabLabel) {
@@ -225,9 +239,29 @@ internal fun PinnedAppsScreen(
             ),
             overscrollEffect = null,
         ) {
+            item(key = "pinned_ring_tabs", contentType = "category_tabs") {
+                GlassSegmentedTabRow(
+                    tabs = ringLabels,
+                    selectedIndex = ringIndex,
+                    onSelect = { index ->
+                        if (index != ringIndex) {
+                            ringIndex = index
+                            localOrder = null
+                        }
+                    },
+                    backdrop = segmentedTabBackdrop,
+                    surfaceAlpha = 0f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 8.dp, bottom = 4.dp),
+                )
+            }
+
             item(key = "pinned_stage_header", contentType = "section_header") {
                 PinnedStageHeader(
                     count = displayed.size,
+                    maxCount = maxCount,
                     canClear = state.canChangeSettings && displayed.isNotEmpty(),
                     onClearClick = { clearDialogVisible = true },
                 )
@@ -333,6 +367,7 @@ internal fun PinnedAppsScreen(
             allEntries = allEntries,
             addedSet = addedSet,
             pinnedCount = displayed.size,
+            maxPinnedCount = maxCount,
             atLimit = atLimit,
             gridColumns = gridColumns,
             canChangeSettings = state.canChangeSettings,
@@ -411,6 +446,7 @@ private fun LazyListScope.candidateCardRows(
 @Composable
 private fun PinnedStageHeader(
     count: Int,
+    maxCount: Int,
     canClear: Boolean,
     onClearClick: () -> Unit,
 ) {
@@ -423,7 +459,7 @@ private fun PinnedStageHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SmallTitle(
-            text = stringResource(R.string.added_apps_title, count, ModulePreferences.MAX_PINNED_APPS),
+            text = stringResource(R.string.added_apps_title, count, maxCount),
             modifier = Modifier
                 .weight(1f)
                 .semantics { heading() },
@@ -613,6 +649,7 @@ private fun PinnedSearchOverlay(
     allEntries: List<SelectableEntry>,
     addedSet: Set<PinnedTarget>,
     pinnedCount: Int,
+    maxPinnedCount: Int,
     atLimit: Boolean,
     gridColumns: Int,
     canChangeSettings: Boolean,
@@ -678,7 +715,7 @@ private fun PinnedSearchOverlay(
         ) {
             item(key = "search_pinned_count", contentType = "section_header") {
                 SmallTitle(
-                    text = stringResource(R.string.added_apps_title, pinnedCount, ModulePreferences.MAX_PINNED_APPS),
+                    text = stringResource(R.string.added_apps_title, pinnedCount, maxPinnedCount),
                     insideMargin = PaddingValues(start = 28.dp, top = 4.dp, end = 28.dp, bottom = 8.dp),
                 )
             }

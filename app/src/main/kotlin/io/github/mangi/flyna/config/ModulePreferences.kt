@@ -9,7 +9,15 @@ internal object ModulePreferences {
         "${BuildConfig.APPLICATION_ID}.action.PINNED_TARGETS_CHANGED"
     const val EXTRA_PINNED_TARGETS = "pinned_targets"
     const val EXTRA_PINS_SAVED = "pins_saved"
+    const val EXTRA_INNER_PINNED_TARGETS = "inner_pinned_targets"
+    const val EXTRA_INNER_PINS_SAVED = "inner_pins_saved"
     const val EXTRA_MODULE_ENABLED = "module_enabled"
+    const val ACTION_PANEL_SCALE = "${BuildConfig.APPLICATION_ID}.action.PANEL_SCALE"
+    const val EXTRA_PANEL_SCALE = "panel_scale"
+    const val KEY_PANEL_SCALE = "flyna_panel_scale"
+    const val DEFAULT_PANEL_SCALE = 90
+    const val MIN_PANEL_SCALE = 50
+    const val MAX_PANEL_SCALE = 100
     const val KEY_MODULE_ENABLED = "enabled"
     const val KEY_LEFT_CORNER_ENABLED = "corner_left_enabled"
     const val KEY_RIGHT_CORNER_ENABLED = "corner_right_enabled"
@@ -17,6 +25,8 @@ internal object ModulePreferences {
     const val KEY_CORNER_ARC_LENGTH_DP = "corner_trigger_range_dp"
     const val KEY_CORNER_ARC_WIDTH_DP = "corner_arc_width_dp"
     const val KEY_PINNED_TARGETS = "corner_targets_v2"
+    /** 内圈固定项（与外圈相互独立）。 */
+    const val KEY_INNER_PINNED_TARGETS = "corner_inner_targets_v1"
     const val KEY_CORNER_PINS = "corner_pins_v1"
     const val KEY_OUTSIDE_TAP_CLOSE_MODE = "outside_tap_close_mode_v1"
     const val KEY_HANDLE_SWIPE_UP_TO_MINI_ENABLED = "handle_swipe_up_to_mini_enabled"
@@ -34,7 +44,9 @@ internal object ModulePreferences {
     const val MAX_CORNER_ARC_LENGTH_DP = 160
     const val MIN_CORNER_ARC_WIDTH_DP = 4
     const val MAX_CORNER_ARC_WIDTH_DP = 24
-    const val MAX_PINNED_APPS = 6
+    const val MAX_OUTER_PINNED_APPS = 6
+    const val MAX_INNER_PINNED_APPS = 5
+    const val MAX_PINNED_APPS = MAX_OUTER_PINNED_APPS + MAX_INNER_PINNED_APPS
 
     fun coerceCornerArcLengthDp(value: Int): Int =
         value.coerceIn(MIN_CORNER_ARC_LENGTH_DP, MAX_CORNER_ARC_LENGTH_DP)

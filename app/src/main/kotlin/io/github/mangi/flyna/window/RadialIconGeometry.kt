@@ -3,8 +3,16 @@ package io.github.mangi.flyna.window
 /** 扇形与图标共享屏幕比例；条目数量只改变角度，不改变半径。 */
 internal object RadialIconGeometry {
     private const val BASE_SHORT_EDGE_DP = 400f
-    private const val BASE_RADIUS_DP = 242f
-    private const val BASE_ICON_DIAMETER_DP = 44f
+    private const val BASE_RADIUS_DP = 262f
+    private const val BASE_ICON_DIAMETER_DP = 50f
+    private const val RING_GAP_DP = 9.5f
+    private const val OUTER_INSET_DP = 2f
+    private val RADIAL_SCALE = (BASE_RADIUS_DP - BASE_ICON_DIAMETER_DP * 0.5f * 0.4f) / BASE_RADIUS_DP
+    private const val OUTER_SELECTION_GROWTH = 0.09f
+    private const val INNER_SELECTION_GROWTH = 0.12f
+
+    fun selectionGrowthAt(index: Int, outerCount: Int): Float =
+        if (index < outerCount) OUTER_SELECTION_GROWTH else INNER_SELECTION_GROWTH
     private const val BASE_ITEM_PADDING_DP = 3.25f
 
     fun fit(
@@ -27,10 +35,12 @@ internal object RadialIconGeometry {
             (BASE_RADIUS_DP + BASE_ICON_DIAMETER_DP * 1.05f / 2f + BASE_ITEM_PADDING_DP +
                 RadialEntryMotion.HORIZONTAL_OVERSHOOT_DP) * pixelsPerBaseDp
         val fitScale = minOf(1f, safeWidth / requestedExtent, safeHeight / requestedExtent)
-        val unit = pixelsPerBaseDp * fitScale
+        val unit = pixelsPerBaseDp * fitScale * RADIAL_SCALE
         val diameter = BASE_ICON_DIAMETER_DP * unit
+        val innerRadius = (BASE_RADIUS_DP - BASE_ICON_DIAMETER_DP - RING_GAP_DP) * unit
         return RadialVisualMetrics(
-            radius = BASE_RADIUS_DP * unit,
+            radius = BASE_RADIUS_DP * unit - OUTER_INSET_DP * pixelsPerBaseDp * fitScale,
+            innerRadius = innerRadius.coerceAtLeast(0f),
             plateDiameter = diameter,
             iconDiameter = diameter,
             selectionEnterRadius = diameter * 0.9f,

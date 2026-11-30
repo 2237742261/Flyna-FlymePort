@@ -27,6 +27,7 @@ internal data class OverlayBounds(
 
 internal data class RadialVisualMetrics(
     val radius: Float,
+    val innerRadius: Float,
     val plateDiameter: Float,
     val iconDiameter: Float,
     val selectionEnterRadius: Float,

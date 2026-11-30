@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.mangi.flyna.config.ModulePreferences
 import io.github.mangi.flyna.ui.navigation.FlynaNavigation
 import io.github.mangi.flyna.ui.theme.FlynaTheme
 import io.github.mangi.flyna.ui.theme.ThemeColorMode
@@ -114,8 +115,17 @@ class MainActivity : ComponentActivity() {
                     onHandleSwipeUpToMiniEnabledChange = viewModel::setHandleSwipeUpToMiniEnabled,
                     onPauseInLandscapeChange = viewModel::setPauseInLandscape,
                     onPauseInGameModeChange = viewModel::setPauseInGameMode,
+                    onPanelScaleChange = { percent ->
+                        sendOrderedBroadcast(
+                            android.content.Intent(ModulePreferences.ACTION_PANEL_SCALE)
+                                .setPackage("android")
+                                .putExtra(ModulePreferences.EXTRA_PANEL_SCALE, percent),
+                            null,
+                        )
+                    },
                     onRequestScopes = viewModel::requestMissingScopes,
                     onPinnedTargetsChange = viewModel::setPinnedTargets,
+                    onInnerPinnedTargetsChange = viewModel::setInnerPinnedTargets,
                     onExportBackup = {
                         val date = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
                         exportBackupLauncher.launch("flyna-backup-$date.json")

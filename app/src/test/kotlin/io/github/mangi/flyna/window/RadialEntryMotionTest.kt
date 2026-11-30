@@ -13,8 +13,8 @@ class RadialEntryMotionTest {
         assertEquals(0f, start.contentAlpha, 0f)
         assertEquals(0.72f, start.radialProgress, 0f)
         assertEquals(0f, start.horizontalOvershoot, 0f)
-        assertEquals(-6f, start.rotationDegrees, 0f)
-        assertEquals(0.84f, start.iconScale, 0f)
+        assertEquals(0f, start.rotationDegrees, 0f)
+        assertEquals(1f, start.iconScale, 0f)
         assertEquals(8f, start.angularOffsetDegrees, 0f)
         assertEquals(1f, end.contentAlpha, 0f)
         assertEquals(1f, end.radialProgress, 0f)
@@ -30,9 +30,9 @@ class RadialEntryMotionTest {
 
         assertEquals(1f, expanded.contentAlpha, 0.0001f)
         assertEquals(1f, expanded.radialProgress, 0.0001f)
-        assertEquals(0.38f, expanded.horizontalOvershoot, 0.0001f)
-        assertEquals(1.2f, expanded.rotationDegrees, 0.0001f)
-        assertEquals(1.016f, expanded.iconScale, 0.0001f)
+        assertEquals(0f, expanded.horizontalOvershoot, 0.0001f)
+        assertEquals(0f, expanded.rotationDegrees, 0.0001f)
+        assertEquals(1f, expanded.iconScale, 0.0001f)
         assertEquals(0f, expanded.angularOffsetDegrees, 0.0001f)
     }
 
@@ -40,12 +40,12 @@ class RadialEntryMotionTest {
     fun expandsSmoothlyFromNearArcWithoutCornerJump() {
         var previousAlpha = 0f
         var previousRadial = 0.72f
-        var previousScale = 0.84f
+        var previousScale = 1f
         for (millis in 8..72 step 8) {
             val sample = RadialEntryMotion.sample(millis / 320f, angularSpanDegrees = 6f)
             assertTrue(sample.contentAlpha in previousAlpha..0.75f)
             assertTrue(sample.radialProgress in previousRadial..0.95f)
-            assertTrue(sample.iconScale in previousScale..0.985f)
+            assertEquals(1f, sample.iconScale, 0f)
             assertTrue(sample.radialProgress - previousRadial <= 0.045f)
             previousAlpha = sample.contentAlpha
             previousRadial = sample.radialProgress
@@ -59,21 +59,21 @@ class RadialEntryMotionTest {
         val crest = RadialEntryMotion.sample(220f / 320f, angularSpanDegrees = 6f)
         val after = RadialEntryMotion.sample(224f / 320f, angularSpanDegrees = 6f)
 
-        assertTrue(before.horizontalOvershoot <= crest.horizontalOvershoot)
-        assertTrue(after.horizontalOvershoot <= crest.horizontalOvershoot)
-        assertTrue(before.rotationDegrees <= crest.rotationDegrees)
-        assertTrue(after.rotationDegrees <= crest.rotationDegrees)
-        assertTrue(before.iconScale <= crest.iconScale)
-        assertTrue(after.iconScale <= crest.iconScale)
+        assertEquals(0f, crest.horizontalOvershoot, 0f)
+        assertEquals(0f, after.horizontalOvershoot, 0f)
+        assertEquals(0f, crest.rotationDegrees, 0f)
+        assertEquals(0f, after.rotationDegrees, 0f)
+        assertEquals(1f, crest.iconScale, 0f)
+        assertEquals(1f, after.iconScale, 0f)
 
         for (millis in 220..320) {
             val visuals = RadialEntryMotion.sample(millis / 320f, angularSpanDegrees = 6f)
             assertEquals(1f, visuals.contentAlpha, 0.0001f)
             assertEquals(1f, visuals.radialProgress, 0.0001f)
             assertEquals(0f, visuals.angularOffsetDegrees, 0.0001f)
-            assertTrue(visuals.horizontalOvershoot in 0f..0.3801f)
-            assertTrue(visuals.rotationDegrees in 0f..1.2001f)
-            assertTrue(visuals.iconScale in 1f..1.0161f)
+            assertEquals(0f, visuals.horizontalOvershoot, 0.0001f)
+            assertEquals(0f, visuals.rotationDegrees, 0.0001f)
+            assertEquals(1f, visuals.iconScale, 0.0001f)
         }
     }
 

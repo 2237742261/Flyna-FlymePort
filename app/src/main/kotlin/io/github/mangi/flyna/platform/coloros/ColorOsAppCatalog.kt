@@ -15,6 +15,7 @@ import androidx.core.graphics.drawable.toDrawable
 import io.github.mangi.flyna.BuildConfig
 import io.github.mangi.flyna.apps.AppSelectionPolicy
 import io.github.mangi.flyna.apps.SelectableEntry
+import io.github.mangi.flyna.config.ModulePreferences
 import io.github.mangi.flyna.config.ModuleSettingsSnapshot
 import io.github.mangi.flyna.config.PinnedTarget
 import java.text.Collator
@@ -32,13 +33,16 @@ internal data class RadialEntry(
 
 internal data class AppCatalogSnapshot(
     val radialApps: List<RadialEntry> = emptyList(),
+    val innerApps: List<RadialEntry> = emptyList(),
     val panelApps: List<RadialEntry> = emptyList(),
     val settings: ModuleSettingsSnapshot = ModuleSettingsSnapshot(),
     val panelAppCount: Int = panelApps.size,
 ) {
     fun matches(settings: ModuleSettingsSnapshot): Boolean =
         this.settings.pinsSaved == settings.pinsSaved &&
-            this.settings.pinnedTargets == settings.pinnedTargets
+            this.settings.pinnedTargets == settings.pinnedTargets &&
+            this.settings.innerPinsSaved == settings.innerPinsSaved &&
+            this.settings.innerPinnedTargets == settings.innerPinnedTargets
 }
 
 /** 目录查询只在后台执行；发布后的 Bitmap 与列表供手势热路径只读。 */
@@ -69,16 +73,17 @@ internal class ColorOsAppCatalog(
             val content =
                 if (cached != null && cached.revision == revision &&
                     cached.settings.pinsSaved == settings.pinsSaved &&
-                    cached.settings.pinnedTargets == settings.pinnedTargets
+                    cached.settings.pinnedTargets == settings.pinnedTargets &&
+                    cached.settings.innerPinsSaved == settings.innerPinsSaved &&
+                    cached.settings.innerPinnedTargets == settings.innerPinnedTargets
                 ) {
                     cached
                 } else {
                     loadContent(settings, revision) ?: return@execute
                 }
             cachedContent = content
-            val shapedRadial = content.radialCandidates.mapNotNull { candidate ->
-                buildRadialEntry(candidate)
-            }
+            val shapedRadial = content.radialCandidates.mapNotNull { candidate -> buildRadialEntry(candidate) }
+            val shapedInner = content.innerCandidates.mapNotNull { candidate -> buildRadialEntry(candidate) }
             shapedRadial.forEach { entry ->
                 entry.icon.prepareToDraw()
                 entry.badge?.prepareToDraw()
@@ -90,6 +95,7 @@ internal class ColorOsAppCatalog(
             publish(
                 AppCatalogSnapshot(
                     radialApps = shapedRadial,
+                    innerApps = shapedInner,
                     panelApps = initialPanel,
                     settings = settings,
                     panelAppCount = panelTargets.size,
@@ -119,10 +125,12 @@ internal class ColorOsAppCatalog(
                     }
                 }
             val shapedRadial = content.radialCandidates.mapNotNull { buildRadialEntry(it) }
+            val shapedInner = content.innerCandidates.mapNotNull { buildRadialEntry(it) }
             if (revision == contentRevision.get()) {
                 onReady(
                     AppCatalogSnapshot(
                         radialApps = shapedRadial,
+                        innerApps = shapedInner,
                         panelApps = panelEntries,
                         settings = settings,
                         panelAppCount = panelEntries.size,
@@ -163,9 +171,16 @@ internal class ColorOsAppCatalog(
             AppSelectionPolicy.radialItems(
                 availablePins = settings.pinnedTargets.mapNotNull(byTarget::get),
                 identity = CandidateItem::target,
-                limit = io.github.mangi.flyna.config.ModulePreferences.MAX_PINNED_APPS,
+                limit = ModulePreferences.MAX_OUTER_PINNED_APPS,
             )
-        val excluded = radialCandidates.mapTo(HashSet(), CandidateItem::target)
+        val innerCandidates =
+            AppSelectionPolicy.radialItems(
+                availablePins = settings.innerPinnedTargets.mapNotNull(byTarget::get),
+                identity = CandidateItem::target,
+                limit = ModulePreferences.MAX_INNER_PINNED_APPS,
+            )
+        val excluded =
+            (radialCandidates + innerCandidates).mapTo(HashSet(), CandidateItem::target)
         val panelCandidates =
             AppSelectionPolicy.panelItems(
                 all = alphabetical,
@@ -185,6 +200,7 @@ internal class ColorOsAppCatalog(
             revision = revision,
             settings = settings,
             radialCandidates = radialCandidates,
+            innerCandidates = innerCandidates,
             panelCandidates = panelCandidates,
             activityByComponent = activityByComponent,
             cloneActivities = cloneActivities,
@@ -252,6 +268,7 @@ internal class ColorOsAppCatalog(
         val revision: Long,
         val settings: ModuleSettingsSnapshot,
         val radialCandidates: List<CandidateItem>,
+        val innerCandidates: List<CandidateItem>,
         val panelCandidates: List<CandidateItem>,
         val activityByComponent: Map<PinnedTarget, LauncherActivityInfo>,
         val cloneActivities: Map<PinnedTarget, LauncherActivityInfo>,
