@@ -23,7 +23,11 @@ import java.util.WeakHashMap
 import java.util.concurrent.Executors
 
 /** 仅适配已核对的侧栏版本：独立创建内容视图，不修改原生面板状态。 */
-internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebarVisualTarget) {
+internal class ColorOsAllAppsContent(
+    loader: ClassLoader,
+    target: ColorOsSidebarVisualTarget,
+    private val panelLeft: Boolean? = null,
+) {
     private val allClass = loader.loadClass(ALL_CLASS)
     private val searchClass = loader.loadClass(SEARCH_CLASS)
     private val mainClass = loader.loadClass(MAIN_CLASS)
@@ -98,7 +102,9 @@ internal class ColorOsAllAppsContent(loader: ClassLoader, target: ColorOsSidebar
 
     fun sidebarHidden(): Boolean = (getMain.call(handler)?.let { getState.call(it) } as? Enum<*>)?.name == "FLOAT_BAR_SHOWING"
 
-    fun leftSide(): Boolean = getMain.call(handler)?.let { getLeft.call(it) as Boolean } ?: false
+    /** 面板贴哪一侧：优先跟本次呼出侧一致，取不到才回退原厂值。 */
+    fun leftSide(): Boolean =
+        panelLeft ?: (getMain.call(handler)?.let { getLeft.call(it) as Boolean } ?: false)
 
     fun startLoading() {
         if (closed || loading) return

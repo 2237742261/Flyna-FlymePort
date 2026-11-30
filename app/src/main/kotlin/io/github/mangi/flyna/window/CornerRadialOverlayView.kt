@@ -55,7 +55,7 @@ internal class CornerRadialOverlayView(
     interface Listener {
         fun onEntryCommitted(entry: RadialEntry, side: CornerSide)
 
-        fun onMorePanelRequested()
+        fun onMorePanelRequested(side: CornerSide)
 
         fun onDismissRequested()
 
@@ -508,7 +508,7 @@ internal class CornerRadialOverlayView(
         handoffLayout = layout
         handoffMetrics = metrics?.radial
         removeCallbacks(timeout)
-        listener.onMorePanelRequested()
+        listener.onMorePanelRequested(side)
     }
 
     private fun commitImmediateAndFade(entry: RadialEntry) {

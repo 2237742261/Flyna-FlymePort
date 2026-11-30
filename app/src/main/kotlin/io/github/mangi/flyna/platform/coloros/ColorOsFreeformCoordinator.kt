@@ -525,7 +525,7 @@ internal class ColorOsFreeformCoordinator(
         }
     }
 
-    override fun onMorePanelRequested() {
+    override fun onMorePanelRequested(side: CornerSide) {
         if (!isGestureEnvironmentAllowed()) {
             removeOverlay()
             return
@@ -534,6 +534,7 @@ internal class ColorOsFreeformCoordinator(
         morePanelActive = true
         inputEndpoint.release()
         if (!sidebar.open(
+                panelLeft = side == CornerSide.Left,
                 beforeOpen = {
                     if (overlay === view && lastSettings.enabled && isGestureEnvironmentAllowed()) {
                         view.retainBackdropForPanel()

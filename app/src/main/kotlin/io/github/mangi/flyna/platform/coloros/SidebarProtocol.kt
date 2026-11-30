@@ -24,6 +24,8 @@ internal object SidebarProtocol {
     const val REQUEST_ID = "request_id"
     const val DEADLINE = "deadline_uptime"
     const val TARGET_UID = "target_uid"
+    /** 呼出侧：true=左侧呼出，面板据此贴左；false=右侧呼出贴右。 */
+    const val PANEL_LEFT = "panel_left"
     // 原生常驻端允许绑定等待 5 秒，额外留出框架加载与桥接握手时间。
     const val PREPARE_TIMEOUT_MS = 7_000L
     const val OPEN_TIMEOUT_MS = 3_000L
@@ -50,6 +52,7 @@ internal object SidebarProtocol {
         deadline: Long,
         targetUid: Int,
         replyTo: Messenger? = null,
+        panelLeft: Boolean? = null,
     ): Message =
         Message.obtain().apply {
             this.what = what
@@ -60,6 +63,7 @@ internal object SidebarProtocol {
                     putString(REQUEST_ID, id)
                     putLong(DEADLINE, deadline)
                     putInt(TARGET_UID, targetUid)
+                    if (panelLeft != null) putBoolean(PANEL_LEFT, panelLeft)
                 }
         }
 }

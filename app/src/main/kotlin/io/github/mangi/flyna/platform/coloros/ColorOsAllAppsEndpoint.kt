@@ -140,7 +140,12 @@ internal class ColorOsAllAppsEndpoint(
                 return@safely
             }
             if (message.what == SidebarProtocol.PREPARE) {
-                prepare(id, data.getLong(SidebarProtocol.DEADLINE), reply)
+                prepare(
+                    id,
+                    data.getLong(SidebarProtocol.DEADLINE),
+                    reply,
+                    data.getBoolean(SidebarProtocol.PANEL_LEFT, false),
+                )
                 return@safely
             }
             val current = request?.takeIf { it.id == id && it.reply.binder == reply.binder } ?: return@safely
@@ -198,7 +203,7 @@ internal class ColorOsAllAppsEndpoint(
         return true
     }
 
-    private fun prepare(id: String, deadline: Long, reply: Messenger) {
+    private fun prepare(id: String, deadline: Long, reply: Messenger, panelLeft: Boolean) {
         val target = visualTarget()
         if ((target == null && !visualTargetPending()) || request != null || !environmentAllowed() ||
             !SidebarProtocol.isValidDeadline(deadline, SystemClock.uptimeMillis(), SidebarProtocol.PREPARE_TIMEOUT_MS)
@@ -206,7 +211,7 @@ internal class ColorOsAllAppsEndpoint(
             send(reply, id, SidebarProtocol.ABORTED)
             return
         }
-        val next = Request(id, deadline, reply)
+        val next = Request(id, deadline, reply, panelLeft)
         request = next
         reply.binder.linkToDeath(next.death, 0)
         next.deathLinked = true
@@ -224,7 +229,7 @@ internal class ColorOsAllAppsEndpoint(
         watchingPackages = true
         service.registerComponentCallbacks(components)
         watchingConfiguration = true
-        if (target != null) next.content = ColorOsAllAppsContent(loader, target)
+        if (target != null) next.content = ColorOsAllAppsContent(loader, target, next.panelLeft)
         advance()
     }
 
@@ -244,7 +249,7 @@ internal class ColorOsAllAppsEndpoint(
         if (content == null) {
             val target = visualTarget()
             if (target != null) {
-                content = ColorOsAllAppsContent(loader, target)
+                content = ColorOsAllAppsContent(loader, target, current.panelLeft)
                 current.content = content
             } else if (!visualTargetPending()) {
                 finish(current, SidebarProtocol.ABORTED)
@@ -322,7 +327,12 @@ internal class ColorOsAllAppsEndpoint(
     }
 
     private enum class Phase { Preparing, Prepared, Opening, Shown, Active }
-    private inner class Request(val id: String, var deadline: Long, val reply: Messenger) {
+    private inner class Request(
+        val id: String,
+        var deadline: Long,
+        val reply: Messenger,
+        val panelLeft: Boolean,
+    ) {
         var phase = Phase.Preparing
         var exitStarted = false
         var pendingTool: (() -> Unit)? = null

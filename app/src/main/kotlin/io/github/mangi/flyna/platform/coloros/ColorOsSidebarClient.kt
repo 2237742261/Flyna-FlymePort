@@ -54,6 +54,7 @@ internal class ColorOsSidebarClient(
     val isPending: Boolean get() = current?.committed == false
 
     fun open(
+        panelLeft: Boolean,
         beforeOpen: () -> Boolean, onResult: (Outcome) -> Unit,
         onExitStarted: () -> Unit, onHideBackdrop: (() -> Unit) -> Unit, onClosed: () -> Unit,
     ): Boolean {
@@ -61,6 +62,7 @@ internal class ColorOsSidebarClient(
         val request =
             Request(
                 MorePanelSession(UUID.randomUUID().toString(), SystemClock.uptimeMillis() + SidebarProtocol.PREPARE_TIMEOUT_MS),
+                panelLeft,
                 beforeOpen, onResult, onExitStarted, onHideBackdrop, onClosed,
             )
         current = request
@@ -200,7 +202,16 @@ internal class ColorOsSidebarClient(
         val deadline = request.session.deadline
         execute(request) {
             if (request.active.get()) {
-                remote.send(SidebarProtocol.message(what, request.session.id, deadline, request.targetUid, reply))
+                remote.send(
+                    SidebarProtocol.message(
+                        what,
+                        request.session.id,
+                        deadline,
+                        request.targetUid,
+                        reply,
+                        panelLeft = request.panelLeft,
+                    ),
+                )
             }
         }
     }
@@ -297,6 +308,7 @@ internal class ColorOsSidebarClient(
 
     private inner class Request(
         val session: MorePanelSession,
+        val panelLeft: Boolean,
         var beforeOpen: (() -> Boolean)?,
         var onResult: ((Outcome) -> Unit)?,
         var onExitStarted: (() -> Unit)?,
