@@ -321,6 +321,10 @@ internal class CornerRadialOverlayView(
         removeCallbacks(timeout)
         removeCallbacks(dismissFallback)
         morePanelView = null
+        // 万一窗口移除失败，至少把遮罩清掉，避免屏幕被残留的黑色蒙层压暗。
+        backdropAlpha = 0f
+        backdropOnly = false
+        radialCanvas.invalidate()
         return null
     }
 

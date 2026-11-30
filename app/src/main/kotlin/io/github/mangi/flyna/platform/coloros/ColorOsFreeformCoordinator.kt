@@ -175,6 +175,7 @@ internal class ColorOsFreeformCoordinator(
                 configuration.observe { handler.post { applySettings(configuration.snapshot) } }
             }
             safely("COORDINATOR_KEEP_AWAKE_FAILED") { keepAwakeDimWatcher.start() }
+            safely("COORDINATOR_OVERLAY_CLEANUP_FAILED") { removeLeakedOverlays() }
         }
         logger(Log.INFO, "SYSTEM_GESTURE_COORDINATOR_READY", null)
     }
@@ -427,6 +428,7 @@ internal class ColorOsFreeformCoordinator(
         entryLaunchGeneration++
         entryCatalog.cancelLaunch()
         removeOverlay()
+        removeLeakedOverlays()
         return side
     }
 
@@ -457,6 +459,7 @@ internal class ColorOsFreeformCoordinator(
         entryLaunchGeneration++
         entryCatalog.cancelLaunch()
         removeOverlay()
+        removeLeakedOverlays()
         morePanelActive = false
         val params = createOverlayParams(focusable = false)
         var view: CornerRadialOverlayView? = null
@@ -700,6 +703,35 @@ internal class ColorOsFreeformCoordinator(
 
     override fun onCleanupFailed(throwable: Throwable) {
         logOverlayFailure("SYSTEM_OVERLAY_DISPOSE_FAILED", throwable)
+    }
+
+    /** 历史版本里移除失败的轮盘窗口会留在系统里持续压暗屏幕；新建前先清掉同类残留。 */
+    private fun removeLeakedOverlays() {
+        try {
+            val global =
+                windowManager.javaClass
+                    .getDeclaredField("mGlobal")
+                    .apply { isAccessible = true }
+                    .get(windowManager) ?: return
+            @Suppress("UNCHECKED_CAST")
+            val views =
+                global.javaClass
+                    .getDeclaredField("mViews")
+                    .apply { isAccessible = true }
+                    .get(global) as? MutableList<android.view.View> ?: return
+            val leaks = views.filterIsInstance<CornerRadialOverlayView>()
+            if (leaks.isEmpty()) return
+            leaks.forEach { view ->
+                try {
+                    windowManager.removeViewImmediate(view)
+                } catch (_: RuntimeException) {
+                    // 已经被系统回收
+                }
+            }
+            logger(Log.WARN, "OVERLAY_LEAKS_REMOVED " + leaks.size, null)
+        } catch (_: ReflectiveOperationException) {
+        } catch (_: RuntimeException) {
+        }
     }
 
     private fun createOverlayParams(focusable: Boolean): WindowManager.LayoutParams {

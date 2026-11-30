@@ -24,7 +24,6 @@ import android.widget.ImageView
 import io.github.libxposed.api.XposedModule
 import io.github.mangi.flyna.R
 import io.github.mangi.flyna.config.ModulePreferences
-import java.lang.reflect.Method
 
 /**
  * 临时屏幕常亮：system_server 侧检测到「屏幕压暗后又被点亮」时发一条广播，这里弹一个气泡；
@@ -53,11 +52,6 @@ internal class SystemUiKeepAwakeMonitor(
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastLogAt = 0L
     // 申请常亮时的前台应用；切到别的应用就立刻释放，让系统重新开始息屏计时。
-    private var keepPackage: String? = null
-    private var lastForegroundCheckAt = 0L
-    private var cachedTaskService: Any? = null
-    private var focusMethod: Method? = null
-    private var focusProbed = false
 
     private val screenOffReceiver =
         object : BroadcastReceiver() {
@@ -117,25 +111,6 @@ internal class SystemUiKeepAwakeMonitor(
         module.log(Log.INFO, TAG, "KEEP_SCREEN_ON_TIMEOUT")
         releaseScreenOn()
     }
-
-    private val poll =
-        object : Runnable {
-            override fun run() {
-                if (!running) return
-                try {
-                    if (configuration.snapshot.enabled && configuration.snapshot.keepAwakeEnabled) {
-                        watchForegroundApp()
-                    } else if (bubble != null) {
-                        dismissBubble()
-                    }
-                } catch (exception: RuntimeException) {
-                    logThrottled("KEEP_AWAKE_POLL_FAILED", exception)
-                }
-                if (configuration.snapshot.enabled && configuration.snapshot.keepAwakeEnabled && wakeLock?.isHeld == true) {
-                    handler.postDelayed(this, POLL_INTERVAL_MS)
-                }
-            }
-        }
 
     private fun showBubble() {
         mainHandler.post {
@@ -244,7 +219,6 @@ internal class SystemUiKeepAwakeMonitor(
 
     private fun keepScreenOn() {
         try {
-            keepPackage = foregroundPackage()
             val lock =
                 wakeLock ?: powerManager
                     .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, WAKE_LOCK_TAG)
@@ -253,101 +227,18 @@ internal class SystemUiKeepAwakeMonitor(
             if (!lock.isHeld) {
                 lock.acquire()
             }
-            handler.removeCallbacks(poll)
             handler.removeCallbacks(wakeTimeout)
-            handler.post(poll)
-            // 用户约定：临时常亮 15 分钟后自动恢复息屏倒计时。
+            // 用户约定：点气泡后保持常亮 15 分钟，超时立即恢复息屏倒计时。
             handler.postDelayed(wakeTimeout, WAKE_TIMEOUT_MS)
-            module.log(Log.INFO, TAG, "KEEP_SCREEN_ON_ACQUIRED app=$keepPackage")
+            module.log(Log.INFO, TAG, "KEEP_SCREEN_ON_ACQUIRED")
         } catch (exception: RuntimeException) {
             logThrottled("KEEP_SCREEN_ON_FAILED", exception)
         }
     }
 
-    // 常亮期间盯住前台应用：换成别的应用就释放，等价于「重新进入息屏计时」。
-    private fun watchForegroundApp() {
-        val lock = wakeLock ?: return
-        if (!lock.isHeld) return
-        val now = SystemClock.uptimeMillis()
-        if (now - lastForegroundCheckAt < FOREGROUND_POLL_MS) return
-        lastForegroundCheckAt = now
-        val current = foregroundPackage() ?: return
-        val anchor = keepPackage ?: return
-        if (current != anchor) {
-            module.log(Log.INFO, TAG, "KEEP_SCREEN_ON_APP_SWITCHED $anchor -> $current RELEASE")
-            releaseScreenOn()
-        }
-    }
-
-    /**
-     * 取当前焦点任务的包名。
-     *
-     * 走 `ActivityTaskManager.getFocusedRootTaskInfo()`（只取焦点那一个任务），
-     * 比 `getTasks(...)` 轻得多——后者要在 system_server 侧组装整个任务列表再序列化回来。
-     * 拿不到就返回 null，避免误判释放。
-     */
-    private fun foregroundPackage(): String? {
-        val service = activityTaskService() ?: return null
-        if (!focusProbed) {
-            focusProbed = true
-            focusMethod =
-                try {
-                    service.javaClass.getMethod("getFocusedRootTaskInfo")
-                } catch (exception: ReflectiveOperationException) {
-                    module.log(Log.WARN, TAG, "KEEP_AWAKE_FOCUS_TASK_METHOD_MISSING", exception)
-                    null
-                }
-        }
-        val method = focusMethod ?: return null
-        val info =
-            try {
-                method.invoke(service)
-            } catch (exception: ReflectiveOperationException) {
-                focusMethod = null
-                logThrottled("KEEP_AWAKE_FOCUS_TASK_FAILED", exception)
-                null
-            } ?: return null
-        return packageOfTask(info)
-    }
-
-    private fun activityTaskService(): Any? {
-        cachedTaskService?.let { return it }
-        return try {
-            val type = Class.forName("android.app.ActivityTaskManager")
-            val service = type.getMethod("getService").invoke(null)
-            service?.also { cachedTaskService = it }
-        } catch (exception: ReflectiveOperationException) {
-            logThrottled("KEEP_AWAKE_TASK_SERVICE_UNAVAILABLE", exception)
-            null
-        } catch (exception: RuntimeException) {
-            null
-        }
-    }
-
-    private fun packageOfTask(task: Any): String? {
-        for (field in arrayOf("topActivity", "baseActivity")) {
-            val component =
-                try {
-                    task.javaClass.getField(field).get(task)
-                } catch (_: ReflectiveOperationException) {
-                    null
-                } ?: continue
-            val name =
-                try {
-                    component.javaClass.getMethod("getPackageName").invoke(component) as? String
-                } catch (_: ReflectiveOperationException) {
-                    null
-                }
-            if (!name.isNullOrEmpty()) return name
-        }
-        return null
-    }
-
     private fun releaseScreenOn() {
-        handler.removeCallbacks(poll)
         handler.removeCallbacks(wakeTimeout)
         try {
-            keepPackage = null
             val lock = wakeLock ?: return
             if (lock.isHeld) {
                 lock.release()
@@ -396,8 +287,6 @@ internal class SystemUiKeepAwakeMonitor(
         const val TAG = "FlymeFreeform"
         const val MODULE_PACKAGE = "io.github.mangi.flyna"
         const val WAKE_LOCK_TAG = "flyna:keep"
-        const val POLL_INTERVAL_MS = 1_000L
-        const val FOREGROUND_POLL_MS = 2_000L
         const val BUBBLE_AUTO_DISMISS_MS = 6_000L
         const val WAKE_TIMEOUT_MS = 15 * 60 * 1000L
         const val SWIPE_DISMISS_DP = 40
