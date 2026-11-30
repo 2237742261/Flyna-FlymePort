@@ -73,6 +73,12 @@ internal class FlynaViewModel(private val container: AppContainer) : ViewModel()
     fun setRadialVibrateEnabled(enabled: Boolean) =
         frameworkRepository.setRadialVibrateEnabled(enabled)
 
+    fun setFloatKeepAliveEnabled(enabled: Boolean) =
+        frameworkRepository.setFloatKeepAliveEnabled(enabled)
+
+    fun setKeepAwakeEnabled(enabled: Boolean) =
+        frameworkRepository.setKeepAwakeEnabled(enabled)
+
     fun setPinnedTargets(targets: List<PinnedTarget>) = frameworkRepository.setPinnedTargets(targets)
 
     fun setInnerPinnedTargets(targets: List<PinnedTarget>) =

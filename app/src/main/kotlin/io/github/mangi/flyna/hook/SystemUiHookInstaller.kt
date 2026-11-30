@@ -15,6 +15,7 @@ internal class SystemUiHookInstaller(
 ) {
     private val bound = AtomicBoolean(false)
     private var inputMonitor: SystemUiCornerInputMonitor? = null
+    private var keepAwakeMonitor: SystemUiKeepAwakeMonitor? = null
 
     fun install(classLoader: ClassLoader) {
         try {
@@ -32,6 +33,7 @@ internal class SystemUiHookInstaller(
                     val context = chain.thisObject as? Context
                     if (context != null && bound.compareAndSet(false, true)) {
                         startInputMonitor(context)
+                        startKeepAwakeMonitor(context)
                     }
                     result
                 }
@@ -55,6 +57,16 @@ internal class SystemUiHookInstaller(
             module.log(Log.WARN, TAG, "SYSTEMUI_CORNER_SPY_START_FAILED", exception)
         } catch (exception: LinkageError) {
             module.log(Log.WARN, TAG, "SYSTEMUI_CORNER_SPY_LINKAGE_FAILED", exception)
+        }
+    }
+
+    private fun startKeepAwakeMonitor(context: Context) {
+        try {
+            val monitor = SystemUiKeepAwakeMonitor(context, module, configuration)
+            keepAwakeMonitor = monitor
+            monitor.start()
+        } catch (exception: RuntimeException) {
+            module.log(Log.WARN, TAG, "KEEP_AWAKE_MONITOR_FAILED", exception)
         }
     }
 

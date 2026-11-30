@@ -52,6 +52,7 @@ internal class ColorOsFreeformCoordinator(
     private val launcher = ColorOsFreeformLauncher(context)
     private val windowGestures =
         ColorOsWindowGestures(context, controller, configuration, handler, logger)
+    private val keepAwakeDimWatcher = KeepAwakeDimWatcher(context, configuration, logger)
     private val sidebar = ColorOsSidebarClient(context, handler, logger)
     private val appCatalog =
         ColorOsAppCatalog(context, catalogExecutor, logger) { snapshot ->
@@ -138,6 +139,7 @@ internal class ColorOsFreeformCoordinator(
         handler.post {
             entryCatalog.start()
             inputEndpoint.start()
+            keepAwakeDimWatcher.start()
             environmentState.start(context)
             environmentState.observe { applySettings(configuration.snapshot) }
             registerPackageObserver()

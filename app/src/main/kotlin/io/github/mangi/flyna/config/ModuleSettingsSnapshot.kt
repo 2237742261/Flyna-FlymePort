@@ -22,10 +22,16 @@ internal data class ModuleSettingsSnapshot(
     val radialVibrateEnabled: Boolean = ModulePreferences.DEFAULT_RADIAL_VIBRATE_ENABLED,
     val radialVibrateStrength: Int = ModulePreferences.DEFAULT_RADIAL_VIBRATE_STRENGTH,
     val diagnosticLogging: Boolean = ModulePreferences.DEFAULT_DIAGNOSTIC_LOGGING,
+    val floatKeepAliveEnabled: Boolean = ModulePreferences.DEFAULT_FLOAT_KEEP_ALIVE,
+    val keepAwakeEnabled: Boolean = ModulePreferences.DEFAULT_KEEP_AWAKE_ENABLED,
 ) {
     /** 长按迷你窗静音要求模块与功能都开着。 */
     val longPressMuteEffective: Boolean
         get() = enabled && longPressMuteEnabled
+
+    /** 贴边挂机要求模块与功能都开着。 */
+    val floatKeepAliveEffective: Boolean
+        get() = enabled && floatKeepAliveEnabled
 
     fun isPausedByEnvironment(landscape: Boolean, gameMode: Boolean): Boolean =
         (pauseInLandscape && landscape) || (pauseInGameMode && gameMode)
@@ -60,6 +66,8 @@ internal data class ModuleSettingsSnapshot(
                 ModulePreferences.coerceRadialVibrateStrength(radialVibrateStrength),
             )
             .putBoolean(ModulePreferences.KEY_DIAGNOSTIC_LOGGING, diagnosticLogging)
+            .putBoolean(ModulePreferences.KEY_FLOAT_KEEP_ALIVE, floatKeepAliveEnabled)
+            .putBoolean(ModulePreferences.KEY_KEEP_AWAKE_ENABLED, keepAwakeEnabled)
         if (pinsSaved) {
             editor.putString(
                 ModulePreferences.KEY_PINNED_TARGETS,
@@ -173,6 +181,14 @@ internal data class ModuleSettingsSnapshot(
                 diagnosticLogging = preferences.getBoolean(
                     ModulePreferences.KEY_DIAGNOSTIC_LOGGING,
                     ModulePreferences.DEFAULT_DIAGNOSTIC_LOGGING,
+                ),
+                floatKeepAliveEnabled = preferences.getBoolean(
+                    ModulePreferences.KEY_FLOAT_KEEP_ALIVE,
+                    ModulePreferences.DEFAULT_FLOAT_KEEP_ALIVE,
+                ),
+                keepAwakeEnabled = preferences.getBoolean(
+                    ModulePreferences.KEY_KEEP_AWAKE_ENABLED,
+                    ModulePreferences.DEFAULT_KEEP_AWAKE_ENABLED,
                 ),
             )
         }

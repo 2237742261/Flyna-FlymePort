@@ -116,6 +116,8 @@ class MainActivity : ComponentActivity() {
                     onPauseInLandscapeChange = viewModel::setPauseInLandscape,
                     onPauseInGameModeChange = viewModel::setPauseInGameMode,
                     onLongPressMuteEnabledChange = viewModel::setLongPressMuteEnabled,
+                    onFloatKeepAliveEnabledChange = viewModel::setFloatKeepAliveEnabled,
+                    onKeepAwakeEnabledChange = viewModel::setKeepAwakeEnabled,
                     onRadialVibrateEnabledChange = viewModel::setRadialVibrateEnabled,
                     onPanelScaleChange = { percent ->
                         sendOrderedBroadcast(

@@ -12,6 +12,8 @@ internal object ModulePreferences {
     const val EXTRA_INNER_PINNED_TARGETS = "inner_pinned_targets"
     const val EXTRA_INNER_PINS_SAVED = "inner_pins_saved"
     const val EXTRA_MODULE_ENABLED = "module_enabled"
+    /** system_server 侧检测到「压暗后又被点亮」，通知 SystemUI 弹常亮气泡。 */
+    const val ACTION_KEEP_AWAKE_DIM_LIT = "${BuildConfig.APPLICATION_ID}.action.KEEP_AWAKE_DIM_LIT"
     const val ACTION_PANEL_SCALE = "${BuildConfig.APPLICATION_ID}.action.PANEL_SCALE"
     const val EXTRA_PANEL_SCALE = "panel_scale"
     const val KEY_PANEL_SCALE = "flyna_panel_scale"
@@ -19,6 +21,10 @@ internal object ModulePreferences {
     const val KEY_RADIAL_VIBRATE_ENABLED = "radial_vibrate_enabled_v1"
     const val KEY_RADIAL_VIBRATE_STRENGTH = "radial_vibrate_strength_v1"
     const val KEY_DIAGNOSTIC_LOGGING = "diagnostic_logging_v1"
+    const val KEY_FLOAT_KEEP_ALIVE = "float_keep_alive_v1"
+    const val KEY_KEEP_AWAKE_ENABLED = "keep_awake_enabled_v1"
+    const val DEFAULT_KEEP_AWAKE_ENABLED = false
+    const val DEFAULT_FLOAT_KEEP_ALIVE = false
     const val DEFAULT_LONG_PRESS_MUTE = false
     const val DEFAULT_RADIAL_VIBRATE_ENABLED = false
     const val DEFAULT_RADIAL_VIBRATE_STRENGTH = 60

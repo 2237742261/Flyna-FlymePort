@@ -85,6 +85,8 @@ internal fun SettingsScreen(
     onPanelScaleChange: (Int) -> Unit,
     onLongPressMuteEnabledChange: (Boolean) -> Unit,
     onRadialVibrateEnabledChange: (Boolean) -> Unit,
+    onFloatKeepAliveEnabledChange: (Boolean) -> Unit,
+    onKeepAwakeEnabledChange: (Boolean) -> Unit,
     onNavigateTheme: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -285,6 +287,24 @@ internal fun SettingsScreen(
                             title = stringResource(R.string.radial_vibrate_title),
                             enabled = featuresEnabled,
                             startAction = { SettingIcon(MiuixIcons.Glass.LengthConversion, featuresEnabled) },
+                        )
+                    },
+                    CardItem("floatKeepAlive") {
+                        SwitchPreference(
+                            checked = state.settings.floatKeepAliveEnabled,
+                            onCheckedChange = onFloatKeepAliveEnabledChange,
+                            title = stringResource(R.string.float_keep_alive_title),
+                            enabled = featuresEnabled,
+                            startAction = { SettingIcon(MiuixIcons.Glass.IcSmallWindow, featuresEnabled) },
+                        )
+                    },
+                    CardItem("keepAwake") {
+                        SwitchPreference(
+                            checked = state.settings.keepAwakeEnabled,
+                            onCheckedChange = onKeepAwakeEnabledChange,
+                            title = stringResource(R.string.keep_awake_title),
+                            enabled = featuresEnabled,
+                            startAction = { SettingIcon(MiuixIcons.Glass.RotateLeft, featuresEnabled) },
                         )
                     },
                     CardItem("panelScale") {

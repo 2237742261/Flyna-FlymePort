@@ -24,6 +24,8 @@ internal class SystemServerHookInstaller(
         OutsideTapCloseHookInstaller(module, configuration, environment).install(classLoader)
         WindowMuteHook(module).install(classLoader)
         WindowMuteExitHook(module).install(classLoader)
+        runCatching { FloatKeepAliveHook(module, configuration).install(classLoader) }
+            .onFailure { module.log(Log.WARN, TAG, "FLOAT_KEEP_ALIVE_INSTALL_FAILED", it) }
         HandleSwipeUpHookInstaller(module, configuration, environment).install(classLoader)
         try {
             // 厂商初始化入口只能反射定位；缺失时保留系统启动流程。

@@ -93,6 +93,12 @@ internal class FrameworkConnectionRepository(private val context: Context) {
             it.copy(radialVibrateStrength = ModulePreferences.coerceRadialVibrateStrength(strength))
         }
 
+    fun setKeepAwakeEnabled(enabled: Boolean) =
+        updateSettings { it.copy(keepAwakeEnabled = enabled) }
+
+    fun setFloatKeepAliveEnabled(enabled: Boolean) =
+        updateSettings { it.copy(floatKeepAliveEnabled = enabled) }
+
     fun setDiagnosticLoggingEnabled(enabled: Boolean) =
         updateSettings { it.copy(diagnosticLogging = enabled) }
 
