@@ -41,7 +41,7 @@ internal data class RadialOverlayColors(
             iconShadeAlpha = 0x1F / 255f,
             morePlateTop = 0xFF1F1F1F.toInt(),
             morePlateBottom = 0xFF282828.toInt(),
-            moreRim = Color.argb(38, 255, 255, 255),
+            moreRim = Color.argb(120, 150, 150, 156),
             moreRimSolid = true,
             moreDot = 0xFFE9E9E9.toInt(),
             moreShadow = Color.TRANSPARENT,

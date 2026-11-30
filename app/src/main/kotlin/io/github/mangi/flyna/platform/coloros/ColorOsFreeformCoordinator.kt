@@ -127,6 +127,26 @@ internal class ColorOsFreeformCoordinator(
     private var pointerGeneration = 0L
     private var overlay: CornerRadialOverlayView? = null
     private var morePanelActive = false
+    private var panelGuardPosted = false
+    private var launcherPackage: String? = null
+    private val panelGuard =
+        object : Runnable {
+            override fun run() {
+                if (!morePanelActive) {
+                    panelGuardPosted = false
+                    return
+                }
+                if (isHomeForeground()) {
+                    logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME", null)
+                    panelGuardPosted = false
+                    morePanelActive = false
+                    sidebar.cancel()
+                    removeOverlay()
+                    return
+                }
+                handler.postDelayed(this, PANEL_GUARD_INTERVAL_MS)
+            }
+        }
     private var lastSettings = ModuleSettingsSnapshot(enabled = false)
     private var inputEnabled = false
     private val inputEndpoint = ColorOsCornerInputEndpoint(
@@ -533,6 +553,7 @@ internal class ColorOsFreeformCoordinator(
         val view = overlay ?: return
         morePanelActive = true
         inputEndpoint.release()
+        startPanelGuard()
         if (!sidebar.open(
                 panelLeft = side == CornerSide.Left,
                 beforeOpen = {
@@ -563,6 +584,53 @@ internal class ColorOsFreeformCoordinator(
                 onClosed = { if (overlay === view) removeOverlay() },
             )
         ) removeOverlay()
+    }
+
+    private fun startPanelGuard() {
+        if (panelGuardPosted) return
+        panelGuardPosted = true
+        handler.removeCallbacks(panelGuard)
+        handler.postDelayed(panelGuard, PANEL_GUARD_INTERVAL_MS)
+    }
+
+    /** 面板打开期间盯住前台任务：手势回到桌面就把面板收起。 */
+    private fun isHomeForeground(): Boolean {
+        val home = homePackage() ?: return false
+        return try {
+            val service =
+                Class.forName("android.app.ActivityTaskManager")
+                    .getMethod("getService")
+                    .invoke(null) ?: return false
+            val info =
+                service.javaClass
+                    .getMethod("getFocusedRootTaskInfo")
+                    .invoke(service) ?: return false
+            val component =
+                runCatching { info.javaClass.getField("topActivity").get(info) }.getOrNull()
+                    ?: runCatching { info.javaClass.getField("baseActivity").get(info) }.getOrNull()
+                    ?: return false
+            val current = component.javaClass.getMethod("getPackageName").invoke(component) as? String
+            current == home
+        } catch (exception: ReflectiveOperationException) {
+            false
+        } catch (exception: RuntimeException) {
+            false
+        }
+    }
+
+    private fun homePackage(): String? {
+        launcherPackage?.let { return it }
+        val intent =
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolved =
+            runCatching {
+                context.packageManager.resolveActivity(
+                    intent,
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                )
+            }.getOrNull() ?: return null
+        return resolved.activityInfo?.packageName?.also { launcherPackage = it }
     }
 
     private fun showBuiltInMorePanel(view: CornerRadialOverlayView) {
@@ -614,6 +682,8 @@ internal class ColorOsFreeformCoordinator(
     }
 
     private fun removeOverlay() {
+        handler.removeCallbacks(panelGuard)
+        panelGuardPosted = false
         val view = overlay ?: return
         overlay = null
         if (sidebar.isPending) sidebar.cancel()
@@ -700,6 +770,7 @@ internal class ColorOsFreeformCoordinator(
 
 
     private companion object {
+        const val PANEL_GUARD_INTERVAL_MS = 400L
         const val CATALOG_THREAD_NAME = "Flyna-Catalog"
         const val OVERLAY_FAILURE_LOG_INTERVAL_MS = 10_000L
         val CRITICAL_PACKAGES =

@@ -571,7 +571,7 @@ internal class ColorOsAllAppsContent(
         const val VIEW_TYPE_CLASS = "com.oplus.smartsidebar.panelview.data.ViewType"
         const val ENTRY_HELPER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper"
         const val RECENT_HEADER_KEY = "flyna_recent_header"
-        const val MAX_RECENT_ITEMS = 4
+        const val MAX_RECENT_ITEMS = 12
         const val NORMAL_APP_ENTRY_TYPE = 2
         const val SEARCH_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.utils.SearchHelper"
         const val HANDLER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.viewdatahandlers.ViewDataHandlerImpl"
