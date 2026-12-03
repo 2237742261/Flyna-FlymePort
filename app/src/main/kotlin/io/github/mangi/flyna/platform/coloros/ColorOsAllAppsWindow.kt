@@ -52,6 +52,9 @@ internal class ColorOsAllAppsWindow(
     private val mode = content.mode()
     private val leftSide = content.leftSide()
     private var insets: WindowInsets? = null
+    private var initialBounds: AllAppsPanelGeometry.Bounds? = null
+    private var windowParams: WindowManager.LayoutParams? = null
+    private var imeBottom = 0
     private var backDispatcher: OnBackInvokedDispatcher? = null
     private val backCallback = OnBackInvokedCallback { back() }
     private val animation = Runnable { animateFrame() }
@@ -60,6 +63,13 @@ internal class ColorOsAllAppsWindow(
     private var waitingForFirstFrame = true
     private val root = object : FrameLayout(context) {
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                val displayHeight = manager.currentWindowMetrics.bounds.height()
+                // 键盘是独立窗口；点键盘时不应把搜索面板收起。
+                if (imeBottom > 0 && event.rawY >= displayHeight - imeBottom) return false
+                dismiss()
+                return true
+            }
             if (exiting || entering) return true
             resetTimeout()
             return super.dispatchTouchEvent(event)
@@ -107,17 +117,12 @@ internal class ColorOsAllAppsWindow(
             metrics.bounds.width(), metrics.bounds.height(), dimensions, mode, leftSide,
             safe.left, safe.top, safe.right, safe.bottom,
         )
-        // 几何结果以显示左上角为原点，RTL 不镜像窗口的物理位置。
-        @SuppressLint("RtlHardcoded")
-        val cardLayout = FrameLayout.LayoutParams(initial.width, initial.height).apply {
-            leftMargin = initial.left
-            topMargin = initial.top
-            gravity = Gravity.TOP or Gravity.LEFT
-        }
-        root.addView(card, cardLayout)
-        root.setOnClickListener { dismiss() }
+        initialBounds = initial
+        // 根窗口只覆盖面板卡片，不再铺满全屏；窗外触摸交给底层应用/系统手势。
+        root.addView(card, FrameLayout.LayoutParams(initial.width, initial.height))
         root.setOnApplyWindowInsetsListener { _, value ->
             insets = value
+            imeBottom = value.getInsets(WindowInsets.Type.ime()).bottom
             placeCard()
             value
         }
@@ -126,17 +131,26 @@ internal class ColorOsAllAppsWindow(
 
     fun show() {
         check(!attached && !closed)
+        val bounds = initialBounds ?: error("PANEL_BOUNDS_UNAVAILABLE")
         val params = WindowManager.LayoutParams(
-            -1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            bounds.width,
+            bounds.height,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = bounds.left
+            y = bounds.top
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             setFitInsetsTypes(0)
             title = "FlynaAllApps"
         }
+        windowParams = params
         manager.addView(root, params)
         attached = true
         root.viewTreeObserver.addOnPreDrawListener(firstFrame)
@@ -150,8 +164,8 @@ internal class ColorOsAllAppsWindow(
         return try {
             val layout = card.layoutParams as FrameLayout.LayoutParams
             if (root.width <= 0 || root.height <= 0 || insets == null ||
-                card.isLayoutRequested || card.width != layout.width || card.height != layout.height ||
-                card.left != layout.leftMargin || card.top != layout.topMargin || !content.attachBlur()
+                card.isLayoutRequested || card.width != root.width || card.height != root.height ||
+                card.left != 0 || card.top != 0 || !content.attachBlur()
             ) return false
             card.pivotX = if (leftSide) 0f else card.width.toFloat()
             card.pivotY = card.height / 2f
@@ -211,6 +225,7 @@ internal class ColorOsAllAppsWindow(
         } finally {
             if (attached) {
                 attached = false
+                windowParams = null
                 try {
                     manager.removeViewImmediate(root)
                 } catch (_: IllegalArgumentException) {
@@ -229,23 +244,23 @@ internal class ColorOsAllAppsWindow(
     // leftMargin 是物理坐标，必须与初次放置使用同一坐标系。
     @SuppressLint("RtlHardcoded")
     private fun placeCard() {
-        if (closed || root.width <= 0 || root.height <= 0) return
+        if (closed || !attached) return
+        val display = manager.currentWindowMetrics
         val safe = insets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        // 键盘弹出只改变 IME 层，不参与面板位置计算，否则面板会被顶起来。
+        // 键盘弹出只改变 IME 层，不参与面板位置计算。
         val bounds = AllAppsPanelGeometry.calculate(
-            root.width, root.height, dimensions, mode, leftSide,
+            display.bounds.width(), display.bounds.height(), dimensions, mode, leftSide,
             safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: 0, safe?.bottom ?: 0,
         )
-        val params = card.layoutParams as FrameLayout.LayoutParams
+        val params = windowParams ?: return
         if (params.width == bounds.width && params.height == bounds.height &&
-            params.leftMargin == bounds.left && params.topMargin == bounds.top
+            params.x == bounds.left && params.y == bounds.top
         ) return
         params.width = bounds.width
         params.height = bounds.height
-        params.leftMargin = bounds.left
-        params.topMargin = bounds.top
-        params.gravity = Gravity.TOP or Gravity.LEFT
-        card.layoutParams = params
+        params.x = bounds.left
+        params.y = bounds.top
+        manager.updateViewLayout(root, params)
     }
 
     private fun startAnimation() {
