@@ -118,8 +118,15 @@ internal class ColorOsAllAppsWindow(
             safe.left, safe.top, safe.right, safe.bottom,
         )
         initialBounds = initial
-        // 根窗口只覆盖面板卡片，不再铺满全屏；窗外触摸交给底层应用/系统手势。
-        root.addView(card, FrameLayout.LayoutParams(initial.width, initial.height))
+        // 根窗口透明且覆盖全屏，仅负责吃住窗外触摸；实际可见内容仍是按几何放置的小卡片。
+        @SuppressLint("RtlHardcoded")
+        val cardLayout = FrameLayout.LayoutParams(initial.width, initial.height).apply {
+            leftMargin = initial.left
+            topMargin = initial.top
+            gravity = Gravity.TOP or Gravity.LEFT
+        }
+        root.addView(card, cardLayout)
+        root.setOnClickListener { dismiss() }
         root.setOnApplyWindowInsetsListener { _, value ->
             insets = value
             imeBottom = value.getInsets(WindowInsets.Type.ime()).bottom
@@ -131,20 +138,16 @@ internal class ColorOsAllAppsWindow(
 
     fun show() {
         check(!attached && !closed)
-        val bounds = initialBounds ?: error("PANEL_BOUNDS_UNAVAILABLE")
         val params = WindowManager.LayoutParams(
-            bounds.width,
-            bounds.height,
+            -1,
+            -1,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                // 非模态会把窗外 DOWN 交给底层应用，造成点击穿透；只保留窗外通知标志。
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            // 窗口输入区域需覆盖屏幕以拦截并消费窗外触摸；根背景透明，视觉上只有面板卡片。
             gravity = Gravity.TOP or Gravity.LEFT
-            x = bounds.left
-            y = bounds.top
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             setFitInsetsTypes(0)
@@ -244,23 +247,23 @@ internal class ColorOsAllAppsWindow(
     // leftMargin 是物理坐标，必须与初次放置使用同一坐标系。
     @SuppressLint("RtlHardcoded")
     private fun placeCard() {
-        if (closed || !attached) return
-        val display = manager.currentWindowMetrics
+        if (closed || root.width <= 0 || root.height <= 0) return
         val safe = insets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         // 键盘弹出只改变 IME 层，不参与面板位置计算。
         val bounds = AllAppsPanelGeometry.calculate(
-            display.bounds.width(), display.bounds.height(), dimensions, mode, leftSide,
+            root.width, root.height, dimensions, mode, leftSide,
             safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: 0, safe?.bottom ?: 0,
         )
-        val params = windowParams ?: return
+        val params = card.layoutParams as FrameLayout.LayoutParams
         if (params.width == bounds.width && params.height == bounds.height &&
-            params.x == bounds.left && params.y == bounds.top
+            params.leftMargin == bounds.left && params.topMargin == bounds.top
         ) return
         params.width = bounds.width
         params.height = bounds.height
-        params.x = bounds.left
-        params.y = bounds.top
-        manager.updateViewLayout(root, params)
+        params.leftMargin = bounds.left
+        params.topMargin = bounds.top
+        params.gravity = Gravity.TOP or Gravity.LEFT
+        card.layoutParams = params
     }
 
     private fun startAnimation() {
