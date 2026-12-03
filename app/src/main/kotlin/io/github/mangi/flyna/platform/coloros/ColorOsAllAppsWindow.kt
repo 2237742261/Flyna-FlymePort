@@ -167,8 +167,8 @@ internal class ColorOsAllAppsWindow(
         return try {
             val layout = card.layoutParams as FrameLayout.LayoutParams
             if (root.width <= 0 || root.height <= 0 || insets == null ||
-                card.isLayoutRequested || card.width != root.width || card.height != root.height ||
-                card.left != 0 || card.top != 0 || !content.attachBlur()
+                card.isLayoutRequested || card.width != layout.width || card.height != layout.height ||
+                card.left != layout.leftMargin || card.top != layout.topMargin || !content.attachBlur()
             ) return false
             card.pivotX = if (leftSide) 0f else card.width.toFloat()
             card.pivotY = card.height / 2f
