@@ -622,7 +622,7 @@ internal class ColorOsAllAppsContent(
         const val ENTRY_HELPER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper"
         const val RECENT_HEADER_KEY = "flyna_recent_header"
         const val MAX_RECENT_ITEMS = 12
-        const val MAX_RECENT_CANDIDATES = 100
+        const val MAX_RECENT_CANDIDATES = 40
         const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
         const val NORMAL_APP_ENTRY_TYPE = 2
         const val SEARCH_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.utils.SearchHelper"
