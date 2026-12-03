@@ -290,7 +290,8 @@ internal class ColorOsAllAppsContent(
                 identities += pkg to userId
             }
         }
-        return identities.take(MAX_RECENT_ITEMS)
+        // 先保留较宽候选集；能否显示要等面板应用列表匹配后再限到 12，避免先截断再过滤只剩 11 个。
+        return identities.take(MAX_RECENT_CANDIDATES)
     }
 
     private fun fetchRecentEntries(): List<Any>? {
@@ -621,6 +622,7 @@ internal class ColorOsAllAppsContent(
         const val ENTRY_HELPER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper"
         const val RECENT_HEADER_KEY = "flyna_recent_header"
         const val MAX_RECENT_ITEMS = 12
+        const val MAX_RECENT_CANDIDATES = 100
         const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
         const val NORMAL_APP_ENTRY_TYPE = 2
         const val SEARCH_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.utils.SearchHelper"
