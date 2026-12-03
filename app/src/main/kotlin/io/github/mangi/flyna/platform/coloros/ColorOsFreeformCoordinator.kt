@@ -141,11 +141,7 @@ internal class ColorOsFreeformCoordinator(
                     return
                 }
                 if (shouldCloseForHome()) {
-                    logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME", null)
-                    panelGuardPosted = false
-                    morePanelActive = false
-                    sidebar.cancel()
-                    removeOverlay()
+                    closeMorePanelOnMain("MORE_PANEL_CLOSED_BY_HOME")
                     return
                 }
                 handler.postDelayed(this, PANEL_GUARD_INTERVAL_MS)
@@ -630,18 +626,22 @@ internal class ColorOsFreeformCoordinator(
                 ) {
                     panelSwipeArmed = false
                     // PointerEventListener 在 Oplus UI 线程回调；Window/View 操作必须回主线程。
-                    handler.post {
-                        if (morePanelActive) {
-                            logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME_GESTURE", null)
-                            morePanelActive = false
-                            sidebar.cancel()
-                            removeOverlay()
-                        }
-                    }
+                    handler.post { closeMorePanelOnMain("MORE_PANEL_CLOSED_BY_HOME_GESTURE") }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panelSwipeArmed = false
         }
+    }
+
+    /** 收起更多面板的唯一出口；必须运行在主线程。 */
+    private fun closeMorePanelOnMain(code: String) {
+        if (!morePanelActive) return
+        panelGuardPosted = false
+        morePanelActive = false
+        handler.removeCallbacks(panelGuard)
+        logger(Log.INFO, code, null)
+        sidebar.cancel()
+        removeOverlay()
     }
 
     /** 面板打开期间盯住前台任务：从别的应用回到桌面时才把面板收起。 */

@@ -54,7 +54,6 @@ internal class ColorOsAllAppsWindow(
     private var insets: WindowInsets? = null
     private var initialBounds: AllAppsPanelGeometry.Bounds? = null
     private var windowParams: WindowManager.LayoutParams? = null
-    private var imeBottom = 0
     private var backDispatcher: OnBackInvokedDispatcher? = null
     private val backCallback = OnBackInvokedCallback { back() }
     private val animation = Runnable { animateFrame() }
@@ -63,13 +62,7 @@ internal class ColorOsAllAppsWindow(
     private var waitingForFirstFrame = true
     private val root = object : FrameLayout(context) {
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                val displayHeight = manager.currentWindowMetrics.bounds.height()
-                // 键盘是独立窗口；点键盘时不应把搜索面板收起。
-                if (imeBottom > 0 && event.rawY >= displayHeight - imeBottom) return false
-                dismiss()
-                return true
-            }
+            // 根窗口覆盖全屏并消费窗外触摸；点击卡片外空白由 setOnClickListener 收起。
             if (exiting || entering) return true
             resetTimeout()
             return super.dispatchTouchEvent(event)
@@ -129,7 +122,6 @@ internal class ColorOsAllAppsWindow(
         root.setOnClickListener { dismiss() }
         root.setOnApplyWindowInsetsListener { _, value ->
             insets = value
-            imeBottom = value.getInsets(WindowInsets.Type.ime()).bottom
             placeCard()
             value
         }

@@ -304,8 +304,13 @@ private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<Selectable
         layout(width, icon * rows.size + rowGap * (rows.size - 1)) {
             var index = 0
             rows.forEachIndexed { rowIndex, row ->
+                // 条目很少时按固定间距靠左，避免被拉开成孤立几个点。
                 val spacing =
-                    if (row.size > 1) (width - row.size * icon) / (row.size - 1) else 0
+                    when {
+                        row.size <= 1 -> 0
+                        row.size <= 2 -> gap
+                        else -> (width - row.size * icon) / (row.size - 1)
+                    }
                 var x = 0
                 val y = rowIndex * (icon + rowGap)
                 repeat(row.size) {
