@@ -126,11 +126,11 @@ internal class ColorOsFreeformCoordinator(
     @Volatile
     private var pointerGeneration = 0L
     private var overlay: CornerRadialOverlayView? = null
-    private var morePanelActive = false
+    @Volatile private var morePanelActive = false
     private var panelGuardPosted = false
     private var launcherPackage: String? = null
     private var panelAnchorPackage: String? = null
-    private var panelSwipeArmed = false
+    @Volatile private var panelSwipeArmed = false
     private var panelSwipeDownX = 0f
     private var panelSwipeDownY = 0f
     private val panelGuard =
@@ -629,10 +629,15 @@ internal class ColorOsFreeformCoordinator(
                     horizontal <= HOME_GESTURE_MAX_DRIFT_DP * density
                 ) {
                     panelSwipeArmed = false
-                    logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME_GESTURE", null)
-                    morePanelActive = false
-                    sidebar.cancel()
-                    removeOverlay()
+                    // PointerEventListener 在 Oplus UI 线程回调；Window/View 操作必须回主线程。
+                    handler.post {
+                        if (morePanelActive) {
+                            logger(Log.INFO, "MORE_PANEL_CLOSED_BY_HOME_GESTURE", null)
+                            morePanelActive = false
+                            sidebar.cancel()
+                            removeOverlay()
+                        }
+                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panelSwipeArmed = false
