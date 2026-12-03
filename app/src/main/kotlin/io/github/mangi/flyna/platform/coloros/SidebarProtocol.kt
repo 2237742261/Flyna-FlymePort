@@ -28,7 +28,8 @@ internal object SidebarProtocol {
     const val PANEL_LEFT = "panel_left"
     // 原生常驻端允许绑定等待 5 秒，额外留出框架加载与桥接握手时间。
     const val PREPARE_TIMEOUT_MS = 7_000L
-    const val OPEN_TIMEOUT_MS = 3_000L
+    // 横屏首帧/模糊首渲较慢，3 秒容易在 SHOWN 到达前就判超时关闭面板。
+    const val OPEN_TIMEOUT_MS = 6_000L
     const val CLEANUP_TIMEOUT_MS = 1_500L
     const val ACTION_USER_SWITCHED = "android.intent.action.USER_SWITCHED"
 

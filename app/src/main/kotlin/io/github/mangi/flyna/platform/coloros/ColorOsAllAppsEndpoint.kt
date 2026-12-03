@@ -59,7 +59,17 @@ internal class ColorOsAllAppsEndpoint(
         }
     }
     private val components = object : ComponentCallbacks {
-        override fun onConfigurationChanged(newConfig: Configuration) = cancel()
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            val current = request ?: return
+            // 面板已显示稳定后，配置变化（横屏尺寸/insets 变动）只重新摆放，
+            // 不能当作打开失败丢弃面板，否则横屏下滑动会整块消失。
+            if (current.phase == Phase.Active) {
+                current.window?.refit()
+            } else {
+                cancel()
+            }
+        }
+
         @Suppress("OVERRIDE_DEPRECATION") override fun onLowMemory() = Unit
     }
 
@@ -242,6 +252,7 @@ internal class ColorOsAllAppsEndpoint(
         }
         if (current.phase == Phase.Active) return@safely
         if (SystemClock.uptimeMillis() >= current.deadline) {
+            android.util.Log.w("FlynaPanel", "deadline expired phase=" + current.phase)
             finish(current, SidebarProtocol.CLEANED)
             return@safely
         }
@@ -282,6 +293,7 @@ internal class ColorOsAllAppsEndpoint(
 
     private fun finish(current: Request, result: Int) {
         if (request !== current) return
+        android.util.Log.w("FlynaPanel", "finish result=" + result + " phase=" + current.phase)
         request = null
         current.action.cancel()
         current.pendingTool = null

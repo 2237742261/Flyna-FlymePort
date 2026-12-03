@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -84,6 +85,7 @@ internal class ColorOsAllAppsWindow(
         }
 
         override fun onDetachedFromWindow() {
+            Log.w(TAG, "onDetachedFromWindow", Throwable())
             backDispatcher?.unregisterOnBackInvokedCallback(backCallback)
             backDispatcher = null
             super.onDetachedFromWindow()
@@ -170,6 +172,7 @@ internal class ColorOsAllAppsWindow(
             content.view.alpha = initial.alpha
             card.alpha = 1f
             card.visibility = View.VISIBLE
+            applyGestureExclusion()
             waitingForFirstFrame = false
             root.viewTreeObserver.removeOnPreDrawListener(firstFrame)
             startAnimation()
@@ -180,6 +183,12 @@ internal class ColorOsAllAppsWindow(
             dispose()
             true
         }
+    }
+
+    /** 配置变化后按新的可用区域与 insets 重新摆放卡片。 */
+    fun refit() {
+        if (closed || !attached) return
+        placeCard()
     }
 
     fun isShown(): Boolean = attached && !closed && !exiting && !entering &&
@@ -194,6 +203,7 @@ internal class ColorOsAllAppsWindow(
 
     fun dismiss() {
         if (closed || exiting) return
+        Log.w(TAG, "dismiss", Throwable())
         exiting = true
         entering = false
         onExitStarted()
@@ -208,6 +218,7 @@ internal class ColorOsAllAppsWindow(
 
     fun dispose() {
         if (closed) return
+        Log.w(TAG, "dispose", Throwable())
         closed = true
         if (root.viewTreeObserver.isAlive) root.viewTreeObserver.removeOnPreDrawListener(firstFrame)
         hiddenAction = null
@@ -256,6 +267,25 @@ internal class ColorOsAllAppsWindow(
         params.topMargin = bounds.top
         params.gravity = Gravity.TOP or Gravity.LEFT
         card.layoutParams = params
+        applyGestureExclusion()
+    }
+
+    /** 把卡片区域从系统边缘手势里排除，减少横屏滑动时被系统手势抢走。 */
+    private fun applyGestureExclusion() {
+        val params = card.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (params.width <= 0 || params.height <= 0) return
+        val rect =
+            android.graphics.Rect(
+                params.leftMargin,
+                params.topMargin,
+                params.leftMargin + params.width,
+                params.topMargin + params.height,
+            )
+        try {
+            root.systemGestureExclusionRects = listOf(rect)
+        } catch (_: RuntimeException) {
+            // 老系统或系统限制忽略即可
+        }
     }
 
     private fun startAnimation() {
@@ -343,6 +373,7 @@ internal class ColorOsAllAppsWindow(
     }
 
     private companion object {
+        const val TAG = "FlynaPanel"
         /** 面板缩放比例由设置广播写入；与 Flyme 版语义一致，50-100。 */
         const val PANEL_SCALE_KEY = "flyna_panel_scale"
     }
