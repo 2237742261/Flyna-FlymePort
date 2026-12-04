@@ -63,6 +63,9 @@ internal data class CornerArcBand(
 
 internal data class CornerInputBounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
+/** 角尖兜底圆相对圆角半径的比例；只覆盖按压角落的落点，不侵入侧边与底边中部。 */
+private const val CORNER_TIP_RATIO = 0.6f
+
 /** 两个实际屏幕圆角内侧的贴边触发带；所有输入入口和接收端共用此几何事实。 */
 internal data class CornerTriggerRegion(
     val displayWidth: Float,
@@ -74,9 +77,29 @@ internal data class CornerTriggerRegion(
 ) {
     fun detectSide(x: Float, y: Float, leftEnabled: Boolean, rightEnabled: Boolean): CornerSide? {
         if (!x.isFinite() || !y.isFinite() || x < 0f || x > displayWidth || y < 0f || y > displayHeight) return null
-        if (leftEnabled && band(CornerSide.Left)?.contains(x, y) == true) return CornerSide.Left
-        if (rightEnabled && band(CornerSide.Right)?.contains(x, y) == true) return CornerSide.Right
+        if (leftEnabled && hits(CornerSide.Left, x, y)) return CornerSide.Left
+        if (rightEnabled && hits(CornerSide.Right, x, y)) return CornerSide.Right
         return null
+    }
+
+    /**
+     * 弧带，或角尖附近的小圆。
+     *
+     * 手指按在屏幕角落时落点通常在圆角外侧那块黑角里（距圆心大于半径），只认弧带就会判不中，
+     * 表现为“角落里按了没反应、必须往上挪一点才呼出”。这里以角点为圆心补一个半径
+     * outerRadius * [CORNER_TIP_RATIO] 的小圆兜底：只覆盖角尖本身，不向侧边中部与底边中部扩张，
+     * 避免和系统侧滑返回、底部上滑手势抢地盘。
+     */
+    private fun hits(side: CornerSide, x: Float, y: Float): Boolean {
+        val arcBand = band(side) ?: return false
+        if (arcBand.contains(x, y)) return true
+        val direction = if (side == CornerSide.Left) -1f else 1f
+        val cornerX = arcBand.centerX + direction * arcBand.outerRadius
+        val cornerY = arcBand.centerY + arcBand.outerRadius
+        val reach = arcBand.outerRadius * CORNER_TIP_RATIO
+        val dx = x - cornerX
+        val dy = y - cornerY
+        return dx * dx + dy * dy <= reach * reach
     }
 
     fun band(side: CornerSide, width: Float = thickness, length: Float = arcLength): CornerArcBand? {

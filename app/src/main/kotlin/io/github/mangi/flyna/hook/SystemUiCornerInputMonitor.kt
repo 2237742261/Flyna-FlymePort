@@ -189,6 +189,7 @@ internal class SystemUiCornerInputMonitor(
                     availabilityPublisher.releaseCandidate(identity)
                 },
                 onStreamFinished = ::finishStream,
+                debugLog = { message -> module.log(Log.DEBUG, TAG, message, null) },
             )
         try {
             windowManager.addView(view, createLayoutParams(side, bounds))
@@ -303,6 +304,7 @@ internal class SystemUiCornerInputMonitor(
         private val client: SystemUiCornerInputClient,
         private val releaseUnclaimed: (CornerStreamIdentity) -> Unit,
         private val onStreamFinished: () -> Unit,
+        private val debugLog: (String) -> Unit,
     ) : View(context) {
         private val engine = CornerGestureEngine()
         private val handoff = CornerInputHandoff()
@@ -315,6 +317,7 @@ internal class SystemUiCornerInputMonitor(
         private var latestX = 0f
         private var latestY = 0f
         private var latestTime = 0L
+        private var probeAt = 0L
 
         val streamActive: Boolean get() = tracking
 
@@ -348,6 +351,7 @@ internal class SystemUiCornerInputMonitor(
                     )
                     pointerId = event.getPointerId(0)
                     engine.down(pointerId, event.rawX, event.rawY, candidate, event.eventTime)
+                    logCornerProbe(event, metrics, engine.phase == GesturePhase.Armed)
                     if (engine.phase != GesturePhase.Armed) {
                         stream.identity?.let(releaseUnclaimed)
                         return true
@@ -439,6 +443,19 @@ internal class SystemUiCornerInputMonitor(
             pointerId = -1
             engine.cancel()
             if (id != 0L) client.cancel(id)
+        }
+
+        /** 每次按下都记录诊断（限流）：有没有事件到达窗口、落点与热区是否吻合。 */
+        private fun logCornerProbe(event: MotionEvent, metrics: android.util.DisplayMetrics, hit: Boolean) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - probeAt < 250L) return
+            probeAt = now
+            val band = triggerRegion.band(side)
+            debugLog(
+                "CORNER_PROBE hit=$hit side=$side x=${event.rawX.toInt()} y=${event.rawY.toInt()} " +
+                    "display=${metrics.widthPixels}x${metrics.heightPixels} band=${band?.bounds} " +
+                    "center=${band?.centerX?.toInt()},${band?.centerY?.toInt()} r=${band?.outerRadius?.toInt()}",
+            )
         }
 
         fun resetTracking() {

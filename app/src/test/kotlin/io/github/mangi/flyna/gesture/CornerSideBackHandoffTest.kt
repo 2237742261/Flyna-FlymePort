@@ -32,7 +32,8 @@ class CornerSideBackHandoffTest {
     }
 
     @Test fun normalSideBackAndRectangleOutsideArcRemainNative() {
-        for (point in listOf(5f to 1000f, 195f to 1805f, 0f to 2000f)) {
+        // 角尖属于 Flyna 的触发区（见 CornerTriggerRegion 的角尖兜底），侧边中部与角内侧仍归原生手势。
+        for (point in listOf(5f to 1000f, 195f to 1805f, 100f to 1800f)) {
             assertFalse(CornerSideBackHandoff().request(
                 leftDown.copy(x = point.first, y = point.second), region, true, true, true,
             ))

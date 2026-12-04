@@ -39,9 +39,15 @@ class CornerTriggerRegionTest {
     }
 
     @Test
-    fun interiorStraightBottomSideAndOutsideGlassAreExcluded() {
+    fun cornerTipTriggersWhileTheRestOfTheInteriorStaysNative() {
         val region = region()
-        for ((x, y) in listOf(40f to 1960f, 80f to 1999f, 1f to 1900f, 0f to 1999f, 500f to 1999f)) {
+        // 角尖兜底圆（角点为圆心、0.6r）命中：按在角落本身也要能呼出。
+        for ((x, y) in listOf(0f to 1999f, 6f to 1994f)) {
+            assertEquals(CornerSide.Left, region.detectSide(x, y, true, true))
+            assertEquals(CornerSide.Right, region.detectSide(1000f - x, y, true, true))
+        }
+        // 角内侧与底边中部保持原生，避免抢系统侧滑返回与上滑手势。
+        for ((x, y) in listOf(40f to 1960f, 80f to 1999f, 1f to 1900f, 500f to 1999f)) {
             assertNull(region.detectSide(x, y, true, true))
             assertNull(region.detectSide(1000f - x, y, true, true))
         }
@@ -76,7 +82,8 @@ class CornerTriggerRegionTest {
         assertEquals(CornerSide.Left, region.detectSide(203f - offset, 2933f + offset, true, true))
         assertEquals(CornerSide.Right, region.detectSide(1237f + offset, 2933f + offset, true, true))
         assertNull(region.detectSide(203f, 2933f, true, true))
-        assertNull(region.detectSide(0f, 3135f, true, true))
+        // 最角点落在角尖兜底圆内，按角落必须命中。
+        assertEquals(CornerSide.Left, region.detectSide(0f, 3135f, true, true))
     }
 
     @Test
@@ -148,7 +155,7 @@ class CornerTriggerRegionTest {
             assertNull(region.detectSide(x, y, false, true))
             assertNull(region.detectSide(1440f - x, y, true, false))
         }
-        for ((x, y) in listOf(36f to 2850f, 280f to 3100f, 100f to 2900f, 0f to 3135f, 720f to 3120f)) {
+        for ((x, y) in listOf(36f to 2850f, 280f to 3100f, 100f to 2900f, 720f to 3120f)) {
             assertNull(region.detectSide(x, y, true, true))
             assertNull(region.detectSide(1440f - x, y, true, true))
         }
