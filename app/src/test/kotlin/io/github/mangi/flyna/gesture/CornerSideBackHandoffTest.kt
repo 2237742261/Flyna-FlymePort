@@ -5,10 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CornerSideBackHandoffTest {
-    private val region = CornerTriggerRegion.create(
-        1000f, 2000f, CornerArc(200f, 1800f, 200f), CornerArc(800f, 1800f, 200f),
-        rangeDp = 160, density = 2f, widthDp = 20,
-    )
+    private val region = CornerTriggerRegion.create(1000f, 2000f, 160, 2f, widthDp = 20)
     private val leftDown = CornerStreamIdentity(6, 0, 0, 100L, 60f, 1940f)
 
     @Test fun cornerDownReleasesBeforeAnyDirectionOrMovementIsKnown() {
@@ -33,7 +30,7 @@ class CornerSideBackHandoffTest {
 
     @Test fun normalSideBackAndRectangleOutsideArcRemainNative() {
         // 角尖属于 Flyna 的触发区（见 CornerTriggerRegion 的角尖兜底），侧边中部与角内侧仍归原生手势。
-        for (point in listOf(5f to 1000f, 195f to 1805f, 100f to 1800f)) {
+        for (point in listOf(5f to 1000f, 400f to 1900f, 300f to 1800f)) {
             assertFalse(CornerSideBackHandoff().request(
                 leftDown.copy(x = point.first, y = point.second), region, true, true, true,
             ))

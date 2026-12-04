@@ -149,22 +149,24 @@ internal class SystemUiCornerInputMonitor(
 
     private fun updateSide(side: CornerSide, shouldExist: Boolean, region: CornerTriggerRegion?) {
         val existing = bindings[side]
-        val bounds = region?.band(side)?.bounds
-        if (!shouldExist || region == null || bounds == null) {
+        // 窗口用 BOTTOM|LEFT/RIGHT 贴角，只关心边长：旋转或沉浸模式改变屏幕时系统会自己重排，
+        // 不再依赖绝对坐标，避免横屏/游戏场景里窗口留在旧坐标系。
+        val size = region?.let { ceil(it.radius).toInt().coerceAtLeast(1) }
+        if (!shouldExist || region == null || size == null) {
             if (existing != null) removeBinding(side, existing)
             return
         }
 
         if (existing == null) {
-            addBinding(side, region, bounds)
+            addBinding(side, region, size)
         } else {
             // 显示几何改变时终止旧坐标系中的流，不能让旧起点驱动新位置上的菜单。
             if (existing.view.triggerRegion != region) existing.view.resetTracking()
             existing.view.triggerRegion = region
-            if (existing.bounds == bounds) return
-            existing.bounds = bounds
+            if (existing.size == size) return
+            existing.size = size
             try {
-                windowManager.updateViewLayout(existing.view, createLayoutParams(side, bounds))
+                windowManager.updateViewLayout(existing.view, createLayoutParams(side, size))
             } catch (exception: ReflectiveOperationException) {
                 module.log(Log.WARN, TAG, "SYSTEMUI_CORNER_SPY_UPDATE_FAILED", exception)
                 removeBinding(side, existing)
@@ -175,7 +177,7 @@ internal class SystemUiCornerInputMonitor(
         }
     }
 
-    private fun addBinding(side: CornerSide, region: CornerTriggerRegion, bounds: CornerInputBounds) {
+    private fun addBinding(side: CornerSide, region: CornerTriggerRegion, size: Int) {
         val view =
             CornerGestureView(
                 context = context,
@@ -192,8 +194,8 @@ internal class SystemUiCornerInputMonitor(
                 debugLog = { message -> module.log(Log.DEBUG, TAG, message, null) },
             )
         try {
-            windowManager.addView(view, createLayoutParams(side, bounds))
-            bindings[side] = CornerBinding(view, bounds)
+            windowManager.addView(view, createLayoutParams(side, size))
+            bindings[side] = CornerBinding(view, size)
         } catch (exception: ReflectiveOperationException) {
             module.log(Log.WARN, TAG, "SYSTEMUI_CORNER_SPY_ADD_FAILED", exception)
         } catch (exception: RuntimeException) {
@@ -258,10 +260,10 @@ internal class SystemUiCornerInputMonitor(
         }
     }
 
-    private fun createLayoutParams(side: CornerSide, bounds: CornerInputBounds): WindowManager.LayoutParams =
+    private fun createLayoutParams(side: CornerSide, size: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
-            (ceil(bounds.right) - floor(bounds.left)).toInt().coerceAtLeast(1),
-            (ceil(bounds.bottom) - floor(bounds.top)).toInt().coerceAtLeast(1),
+            size,
+            size,
             CORNER_GESTURE_WINDOW_TYPE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -269,9 +271,7 @@ internal class SystemUiCornerInputMonitor(
                 WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
             PixelFormat.TRANSPARENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
-            x = floor(bounds.left).toInt()
-            y = floor(bounds.top).toInt()
+            gravity = Gravity.BOTTOM or if (side == CornerSide.Left) Gravity.LEFT else Gravity.RIGHT
             title = "$CORNER_INPUT_CHANNEL_TITLE-${side.name}"
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -291,7 +291,7 @@ internal class SystemUiCornerInputMonitor(
 
     private data class CornerBinding(
         val view: CornerGestureView,
-        var bounds: CornerInputBounds,
+        var size: Int,
     )
 
     @SuppressLint("ClickableViewAccessibility")

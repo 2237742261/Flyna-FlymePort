@@ -6,7 +6,7 @@ import org.junit.Test
 
 class CornerVisualGateTest {
     private val config = CornerGestureConfig(
-        CornerTriggerRegion.create(1000f, 2000f, CornerArc(50f, 1950f, 50f), CornerArc(950f, 1950f, 50f), 84, 1f),
+        CornerTriggerRegion.create(1000f, 2000f, 84, 1f),
         8f, 8f, true, true,
     )
 
@@ -32,7 +32,8 @@ class CornerVisualGateTest {
     @Test
     fun interiorAndBottomCenterDoNotDeferNativeMovement() {
         val gate = CornerVisualGate()
-        for ((x, y) in listOf(40f to 1960f, 500f to 1999f, 1f to 1900f)) {
+        // 角盘内现在归 Flyna；底边中部与向上远离角点处仍不延迟原生手势。
+        for ((x, y) in listOf(500f to 1999f, 1f to 1900f, 0f to 1800f)) {
             gate.down(x, y, config)
             assertFalse(gate.defersMoves)
         }
