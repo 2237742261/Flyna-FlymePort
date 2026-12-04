@@ -369,7 +369,7 @@ internal fun CornerTriggerPreview(
         drawCornerBand(
             side = CornerSide.Left,
             enabled = leftEnabled,
-            activeBand = geometry.band(CornerSide.Left, arcLengthPx),
+            activeBand = geometry.band(CornerSide.Left, thicknessPx, arcLengthPx),
             scale = scale,
             origin = origin,
             visibility = currentVisibility,
@@ -382,7 +382,7 @@ internal fun CornerTriggerPreview(
         drawCornerBand(
             side = CornerSide.Right,
             enabled = rightEnabled,
-            activeBand = geometry.band(CornerSide.Right, arcLengthPx),
+            activeBand = geometry.band(CornerSide.Right, thicknessPx, arcLengthPx),
             scale = scale,
             origin = origin,
             visibility = currentVisibility,

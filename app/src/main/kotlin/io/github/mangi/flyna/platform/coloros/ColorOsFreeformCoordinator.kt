@@ -1,5 +1,6 @@
 package io.github.mangi.flyna.platform.coloros
 
+
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -27,6 +28,9 @@ import java.lang.reflect.Proxy
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+
+/** 系统层接手角落手势前留给 SystemUI 跨进程会话的抢占窗口。 */
+private const val SYSTEM_CORNER_HANDOFF_DELAY_MS = 100L
 
 /** system_server 负责菜单、目录与启动；输入识别和抢占由 SystemUI 单独持有。 */
 internal class ColorOsFreeformCoordinator(
@@ -375,6 +379,16 @@ internal class ColorOsFreeformCoordinator(
                     "onPointerEvent" -> {
                         val event = args?.firstOrNull() as? MotionEvent
                         if (event != null) {
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                probeSystemCorner(event)
+                                trackSystemCornerDown(event)
+                            } else {
+                                trackSystemCornerMove(event)
+                                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                                    event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                                    finishSystemCorner()
+                                }
+                            }
                             if (event.actionMasked == MotionEvent.ACTION_DOWN) handler.post {
                                 entryLaunchGeneration++
                                 entryCatalog.cancelLaunch()
@@ -416,10 +430,129 @@ internal class ColorOsFreeformCoordinator(
         }
     }
 
+    private var lastSystemProbeAt = 0L
+    private var systemCornerSide: CornerSide? = null
+    private var systemCornerPointerId = -1
+    private var systemCornerX = 0f
+    private var systemCornerY = 0f
+    private var systemCornerStarted = false
+    private var systemCornerPending = false
+    private var lastSystemCornerMoveAt = 0L
+    private val systemCornerStart = Runnable {
+        if (!systemCornerPending) return@Runnable
+        systemCornerPending = false
+        val side = systemCornerSide ?: return@Runnable
+        // SystemUI 的窗口已经接管（或已经有菜单在显示）时让给它，避免两份菜单同时出现。
+        if (inputEndpoint.isActive || overlay != null) {
+            resetSystemCorner()
+            return@Runnable
+        }
+        systemCornerStarted = true
+        handleCornerInput(CornerInputProtocol.ACTIVATE, side, systemCornerX, systemCornerY)
+    }
+
+    /**
+     * 系统层探针：WMS 的 pointer 监听拿到的是分发前的触摸。这里只记日志，
+     * 用来区分“窗口层没收到”和“系统更底层就把触摸丢了”。
+     */
+    private fun probeSystemCorner(event: MotionEvent) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastSystemProbeAt < 250L) return
+        lastSystemProbeAt = now
+        val region = try {
+            DisplayCornerGeometry.read(context, lastSettings.cornerArcLengthDp, lastSettings.cornerArcWidthDp)
+        } catch (exception: RuntimeException) {
+            null
+        }
+        val side = region?.detectSide(event.rawX, event.rawY, lastSettings.leftCornerEnabled, lastSettings.rightCornerEnabled)
+        logger(
+            Log.DEBUG,
+            "CORNER_SYS_PROBE x=${event.rawX.toInt()} y=${event.rawY.toInt()} hit=$side " +
+                "display=${region?.displayWidth?.toInt()}x${region?.displayHeight?.toInt()} r=${region?.arcLength?.toInt()}",
+            null,
+        )
+    }
+
+    /**
+     * 系统层接管：横屏游戏里 SystemUI 的角落 spy 窗口会被游戏窗口挡住收不到触摸，
+     * 但 WMS 的 pointer 监听拿到的是分发前的事件（实测角落点会命中）。
+     * 这里在 SystemUI 没有接管时自行驱动菜单，延迟一小段是为了先让跨进程会话抢先。
+     */
+    private fun trackSystemCornerDown(event: MotionEvent) {
+        if (!inputEnabled || morePanelActive || !isGestureEnvironmentAllowed()) return
+        val region = try {
+            DisplayCornerGeometry.read(context, lastSettings.cornerArcLengthDp, lastSettings.cornerArcWidthDp)
+        } catch (exception: RuntimeException) {
+            null
+        } ?: return
+        val side = region.detectSide(event.rawX, event.rawY, lastSettings.leftCornerEnabled, lastSettings.rightCornerEnabled) ?: return
+        resetSystemCorner()
+        systemCornerSide = side
+        systemCornerPointerId = event.getPointerId(0)
+        systemCornerX = event.rawX
+        systemCornerY = event.rawY
+        systemCornerPending = true
+        handler.postDelayed(systemCornerStart, SYSTEM_CORNER_HANDOFF_DELAY_MS)
+    }
+
+    private fun trackSystemCornerMove(event: MotionEvent) {
+        val side = systemCornerSide ?: return
+        if (event.getPointerId(0) != systemCornerPointerId || event.pointerCount != 1) {
+            abortSystemCorner()
+            return
+        }
+        val x = event.getRawX(0)
+        val y = event.getRawY(0)
+        systemCornerX = x
+        systemCornerY = y
+        if (!systemCornerStarted) return
+        // 滑动事件很密，按 60Hz 节流后再交给主线程，避免 system_server 主线程积压。
+        val now = SystemClock.uptimeMillis()
+        if (now - lastSystemCornerMoveAt < 16L) return
+        lastSystemCornerMoveAt = now
+        handler.post { handleCornerInput(CornerInputProtocol.MOVE, side, x, y) }
+    }
+
+    private fun finishSystemCorner() {
+        val side = systemCornerSide ?: return
+        handler.removeCallbacks(systemCornerStart)
+        val started = systemCornerStarted
+        val x = systemCornerX
+        val y = systemCornerY
+        resetSystemCorner()
+        if (started) handler.post { handleCornerInput(CornerInputProtocol.UP, side, x, y) }
+    }
+
+    private fun abortSystemCorner() {
+        val wasStarted = systemCornerStarted
+        resetSystemCorner()
+        if (wasStarted) handler.post { removeOverlay() }
+    }
+
+    private fun resetSystemCorner() {
+        handler.removeCallbacks(systemCornerStart)
+        systemCornerSide = null
+        systemCornerPointerId = -1
+        systemCornerStarted = false
+        systemCornerPending = false
+    }
+
     private fun prepareCornerInput(x: Float, y: Float): CornerSide? {
-        if (!inputEnabled || morePanelActive || !isGestureEnvironmentAllowed()) return null
+        if (!inputEnabled || morePanelActive || !isGestureEnvironmentAllowed()) {
+            logger(
+                Log.DEBUG,
+                "CORNER_PREPARE_REJECT inputEnabled=$inputEnabled morePanel=$morePanelActive " +
+                    "env=${isGestureEnvironmentAllowed()} landscape=${lastSettings.pauseInLandscape} game=${lastSettings.pauseInGameMode}",
+                null,
+            )
+            return null
+        }
         val region = DisplayCornerGeometry.read(context, lastSettings.cornerArcLengthDp, lastSettings.cornerArcWidthDp) ?: return null
-        val side = region.detectSide(x, y, lastSettings.leftCornerEnabled, lastSettings.rightCornerEnabled) ?: return null
+        val side = region.detectSide(x, y, lastSettings.leftCornerEnabled, lastSettings.rightCornerEnabled)
+        if (side == null) {
+            logger(Log.DEBUG, "CORNER_PREPARE_MISS x=$x y=$y display=${region.displayWidth}x${region.displayHeight} r=${region.arcLength}", null)
+            return null
+        }
         pointerGeneration++
         entryLaunchGeneration++
         entryCatalog.cancelLaunch()
@@ -856,9 +989,11 @@ internal class ColorOsFreeformCoordinator(
 
     private companion object {
         const val PANEL_GUARD_INTERVAL_MS = 250L
-        const val HOME_GESTURE_ZONE_DP = 120f
-        const val HOME_GESTURE_DISTANCE_DP = 60f
-        const val HOME_GESTURE_MAX_DRIFT_DP = 220f
+        // 只有从底部手势条本身起手、基本垂直的上滑才算“回桌面关面板”。
+        // 旧值 120/60/220dp 在横屏下覆盖了屏幕下方三分之一，面板里正常滚动就会被误判关掉。
+        const val HOME_GESTURE_ZONE_DP = 24f
+        const val HOME_GESTURE_DISTANCE_DP = 40f
+        const val HOME_GESTURE_MAX_DRIFT_DP = 40f
         const val CATALOG_THREAD_NAME = "Flyna-Catalog"
         const val OVERLAY_FAILURE_LOG_INTERVAL_MS = 10_000L
         val CRITICAL_PACKAGES =

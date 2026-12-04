@@ -114,6 +114,13 @@ internal class ColorOsCornerInputEndpoint(
         if (data.getInt(CornerInputProtocol.DISPLAY, -1) != 0 ||
             !session.isSampleValid(time, now, x, y, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())) {
             if (id == session.id) invalidate()
+            log(
+                Log.DEBUG,
+                "CORNER_SAMPLE_REJECT what=${message.what} x=$x y=$y " +
+                    "display=${data.getInt(CornerInputProtocol.DISPLAY, -1)} " +
+                    "metrics=${metrics.widthPixels}x${metrics.heightPixels}",
+                null,
+            )
             return
         }
         if (message.what == CornerInputProtocol.PREPARE) {
@@ -143,6 +150,9 @@ internal class ColorOsCornerInputEndpoint(
             }
         }
     }
+
+    /** SystemUI 的角落窗口已经接管当前手势时为 true；系统层此时不要重复启动。 */
+    val isActive: Boolean get() = session.id != 0L
 
     fun invalidate() {
         val old = clear()

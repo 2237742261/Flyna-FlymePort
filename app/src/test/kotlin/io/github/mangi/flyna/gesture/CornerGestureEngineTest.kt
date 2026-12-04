@@ -6,7 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CornerGestureEngineTest {
-    private val region = CornerTriggerRegion.create(1000f, 2000f, 84, 1f)
+    private val region = CornerTriggerRegion.create(
+        1000f, 2000f, CornerArc(50f, 1950f, 50f), CornerArc(950f, 1950f, 50f), 84, 1f,
+    )
     private val config = CornerGestureConfig(region, 8f, 8f, true, true)
 
     @Test
@@ -87,9 +89,9 @@ class CornerGestureEngineTest {
     }
 
     @Test
-    fun startingOutsideRegionCannotEnterAndActivateMidStream() {
+    fun startingOutsideArcCannotEnterAndActivateMidStream() {
         val engine = CornerGestureEngine()
-        assertEquals(GestureAction.PassThrough, engine.down(0, 200f, 1900f, config, 100L))
+        assertEquals(GestureAction.PassThrough, engine.down(0, 40f, 1960f, config, 100L))
         assertEquals(GestureAction.PassThrough, engine.move(0, 1, 16f, 1984f, config, 110L))
         assertEquals(GestureAction.PassThrough, engine.move(0, 1, 40f, 1950f, config, 120L))
     }

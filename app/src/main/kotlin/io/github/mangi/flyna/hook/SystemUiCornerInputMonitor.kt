@@ -149,24 +149,22 @@ internal class SystemUiCornerInputMonitor(
 
     private fun updateSide(side: CornerSide, shouldExist: Boolean, region: CornerTriggerRegion?) {
         val existing = bindings[side]
-        // 窗口用 BOTTOM|LEFT/RIGHT 贴角，只关心边长：旋转或沉浸模式改变屏幕时系统会自己重排，
-        // 不再依赖绝对坐标，避免横屏/游戏场景里窗口留在旧坐标系。
-        val size = region?.let { ceil(it.radius).toInt().coerceAtLeast(1) }
-        if (!shouldExist || region == null || size == null) {
+        val bounds = region?.band(side)?.bounds
+        if (!shouldExist || region == null || bounds == null) {
             if (existing != null) removeBinding(side, existing)
             return
         }
 
         if (existing == null) {
-            addBinding(side, region, size)
+            addBinding(side, region, bounds)
         } else {
             // 显示几何改变时终止旧坐标系中的流，不能让旧起点驱动新位置上的菜单。
             if (existing.view.triggerRegion != region) existing.view.resetTracking()
             existing.view.triggerRegion = region
-            if (existing.size == size) return
-            existing.size = size
+            if (existing.bounds == bounds) return
+            existing.bounds = bounds
             try {
-                windowManager.updateViewLayout(existing.view, createLayoutParams(side, size))
+                windowManager.updateViewLayout(existing.view, createLayoutParams(side, bounds))
             } catch (exception: ReflectiveOperationException) {
                 module.log(Log.WARN, TAG, "SYSTEMUI_CORNER_SPY_UPDATE_FAILED", exception)
                 removeBinding(side, existing)
@@ -177,7 +175,7 @@ internal class SystemUiCornerInputMonitor(
         }
     }
 
-    private fun addBinding(side: CornerSide, region: CornerTriggerRegion, size: Int) {
+    private fun addBinding(side: CornerSide, region: CornerTriggerRegion, bounds: CornerInputBounds) {
         val view =
             CornerGestureView(
                 context = context,
@@ -191,11 +189,10 @@ internal class SystemUiCornerInputMonitor(
                     availabilityPublisher.releaseCandidate(identity)
                 },
                 onStreamFinished = ::finishStream,
-                debugLog = { message -> module.log(Log.DEBUG, TAG, message, null) },
             )
         try {
-            windowManager.addView(view, createLayoutParams(side, size))
-            bindings[side] = CornerBinding(view, size)
+            windowManager.addView(view, createLayoutParams(side, bounds))
+            bindings[side] = CornerBinding(view, bounds)
         } catch (exception: ReflectiveOperationException) {
             module.log(Log.WARN, TAG, "SYSTEMUI_CORNER_SPY_ADD_FAILED", exception)
         } catch (exception: RuntimeException) {
@@ -260,10 +257,10 @@ internal class SystemUiCornerInputMonitor(
         }
     }
 
-    private fun createLayoutParams(side: CornerSide, size: Int): WindowManager.LayoutParams =
+    private fun createLayoutParams(side: CornerSide, bounds: CornerInputBounds): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
-            size,
-            size,
+            (ceil(bounds.right) - floor(bounds.left)).toInt().coerceAtLeast(1),
+            (ceil(bounds.bottom) - floor(bounds.top)).toInt().coerceAtLeast(1),
             CORNER_GESTURE_WINDOW_TYPE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -271,7 +268,9 @@ internal class SystemUiCornerInputMonitor(
                 WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
             PixelFormat.TRANSPARENT,
         ).apply {
-            gravity = Gravity.BOTTOM or if (side == CornerSide.Left) Gravity.LEFT else Gravity.RIGHT
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = floor(bounds.left).toInt()
+            y = floor(bounds.top).toInt()
             title = "$CORNER_INPUT_CHANNEL_TITLE-${side.name}"
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -291,7 +290,7 @@ internal class SystemUiCornerInputMonitor(
 
     private data class CornerBinding(
         val view: CornerGestureView,
-        var size: Int,
+        var bounds: CornerInputBounds,
     )
 
     @SuppressLint("ClickableViewAccessibility")
@@ -304,7 +303,6 @@ internal class SystemUiCornerInputMonitor(
         private val client: SystemUiCornerInputClient,
         private val releaseUnclaimed: (CornerStreamIdentity) -> Unit,
         private val onStreamFinished: () -> Unit,
-        private val debugLog: (String) -> Unit,
     ) : View(context) {
         private val engine = CornerGestureEngine()
         private val handoff = CornerInputHandoff()
@@ -317,7 +315,6 @@ internal class SystemUiCornerInputMonitor(
         private var latestX = 0f
         private var latestY = 0f
         private var latestTime = 0L
-        private var probeAt = 0L
 
         val streamActive: Boolean get() = tracking
 
@@ -351,7 +348,6 @@ internal class SystemUiCornerInputMonitor(
                     )
                     pointerId = event.getPointerId(0)
                     engine.down(pointerId, event.rawX, event.rawY, candidate, event.eventTime)
-                    logCornerProbe(event, metrics, engine.phase == GesturePhase.Armed)
                     if (engine.phase != GesturePhase.Armed) {
                         stream.identity?.let(releaseUnclaimed)
                         return true
@@ -443,19 +439,6 @@ internal class SystemUiCornerInputMonitor(
             pointerId = -1
             engine.cancel()
             if (id != 0L) client.cancel(id)
-        }
-
-        /** 每次按下都记录诊断（限流）：有没有事件到达窗口、落点与热区是否吻合。 */
-        private fun logCornerProbe(event: MotionEvent, metrics: android.util.DisplayMetrics, hit: Boolean) {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - probeAt < 250L) return
-            probeAt = now
-            val band = triggerRegion.band(side)
-            debugLog(
-                "CORNER_PROBE hit=$hit side=$side x=${event.rawX.toInt()} y=${event.rawY.toInt()} " +
-                    "display=${metrics.widthPixels}x${metrics.heightPixels} band=${band?.bounds} " +
-                    "center=${band?.centerX?.toInt()},${band?.centerY?.toInt()} r=${band?.outerRadius?.toInt()}",
-            )
         }
 
         fun resetTracking() {

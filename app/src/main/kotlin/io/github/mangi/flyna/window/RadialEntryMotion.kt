@@ -15,12 +15,12 @@ internal data class RadialEntryVisuals(
  * 角落扇形展开曲线：从近位弧段轻盈现身，顺着弧线微错峰柔和舒展并无折角收稳。
  */
 internal object RadialEntryMotion {
-    const val DURATION_MILLIS = 320L
+    const val DURATION_MILLIS = 220L
     const val SELECTION_DURATION_MILLIS = 130L
     const val HORIZONTAL_OVERSHOOT_DP = 6f
     const val SELECTION_RING_ALPHA = 64f / 255f
 
-    private const val EXPANSION_MILLIS = 220f
+    private const val EXPANSION_MILLIS = 150f
     private const val REBOUND_MILLIS = 100f
     private const val MAX_STAGGER_FRACTION = 0.15f
     private const val MIN_ARC_FAN_DEGREES = 2f
