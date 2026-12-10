@@ -69,8 +69,29 @@ internal class ColorOsFreeformCoordinator(
             }
         }
     @Volatile private var sidebarEntryCount = 0
+    private var sidebarCatalogRetryCount = 0
 
-    private val entryCatalog = ColorOsEntryCatalogBroker(context, handler, logger) { entries ->
+    /**
+     * 开机后智能侧边栏往往比 system_server 起得晚，模块自己拉目录会连续失败；
+     * 以前只能靠用户打开一次 Flyna 请求目录来“点火”。这里按固定间隔补齐，
+     * 成功后由 onCatalog 回调停掉。
+     */
+    private val sidebarCatalogHeal: Runnable =
+        object : Runnable {
+            override fun run() {
+                if (!inputEnabled) return
+                val hasSidebarPin =
+                    (lastSettings.pinnedTargets + lastSettings.innerPinnedTargets).any { it is PinnedTarget.Sidebar }
+                if (!hasSidebarPin || sidebarEntryCount > 0) return
+                if (sidebarCatalogRetryCount >= MAX_SIDEBAR_CATALOG_RETRIES) return
+                sidebarCatalogRetryCount++
+                logger(Log.DEBUG, "SIDEBAR_CATALOG_HEAL attempt=$sidebarCatalogRetryCount", null)
+                entryCatalog.refresh()
+                handler.postDelayed(this, SIDEBAR_CATALOG_HEAL_INTERVAL_MS)
+            }
+        }
+
+    private val entryCatalog: ColorOsEntryCatalogBroker = ColorOsEntryCatalogBroker(context, handler, logger) { entries ->
         // 空目录只可能是“侧边栏暂时不可用”，不代表用户删光了钉住的条目：
         // 此时保留上一次成功的目录，否则轮盘里的工具图标会跟着一起消失。
         if (entries.isEmpty() && (lastSettings.pinnedTargets + lastSettings.innerPinnedTargets)
@@ -80,6 +101,8 @@ internal class ColorOsFreeformCoordinator(
         } else {
             logger(Log.DEBUG, "SIDEBAR_ENTRIES_UPDATED count=${entries.size}", null)
             sidebarEntryCount = entries.size
+            sidebarCatalogRetryCount = 0
+            handler.removeCallbacks(sidebarCatalogHeal)
             appCatalog.updateSidebarEntries(entries, lastSettings)
         }
     }
@@ -287,7 +310,14 @@ internal class ColorOsFreeformCoordinator(
             val hasSidebarPin = sidebarPins.any { it is PinnedTarget.Sidebar }
             // 目录为空但确实钉着侧边栏/工具条目时，任何一次设置变化都顺手再拉一次：
             // 侧边栏被系统清理后服务拉起较慢，不能只靠“打开 Flyna”来恢复工具图标。
-            if (hasSidebarPin && (resuming || selectionChanged || sidebarEntryCount == 0)) entryCatalog.refresh()
+            if (hasSidebarPin && (resuming || selectionChanged || sidebarEntryCount == 0)) {
+                entryCatalog.refresh()
+                if (sidebarEntryCount == 0) {
+                    sidebarCatalogRetryCount = 0
+                    handler.removeCallbacks(sidebarCatalogHeal)
+                    handler.postDelayed(sidebarCatalogHeal, SIDEBAR_CATALOG_HEAL_INTERVAL_MS)
+                }
+            }
             registerPointerListener()
             val catalogEmpty =
                 catalogSnapshot.radialApps.isEmpty() && catalogSnapshot.innerApps.isEmpty()
@@ -1004,6 +1034,8 @@ internal class ColorOsFreeformCoordinator(
 
     private companion object {
         const val PANEL_GUARD_INTERVAL_MS = 250L
+        const val SIDEBAR_CATALOG_HEAL_INTERVAL_MS = 5_000L
+        const val MAX_SIDEBAR_CATALOG_RETRIES = 36
         // 只有从底部手势条本身起手、基本垂直的上滑才算“回桌面关面板”。
         // 旧值 120/60/220dp 在横屏下覆盖了屏幕下方三分之一，面板里正常滚动就会被误判关掉。
         const val HOME_GESTURE_ZONE_DP = 24f
