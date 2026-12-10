@@ -68,8 +68,20 @@ internal class ColorOsFreeformCoordinator(
                 }
             }
         }
+    @Volatile private var sidebarEntryCount = 0
+
     private val entryCatalog = ColorOsEntryCatalogBroker(context, handler, logger) { entries ->
-        appCatalog.updateSidebarEntries(entries, lastSettings)
+        // 空目录只可能是“侧边栏暂时不可用”，不代表用户删光了钉住的条目：
+        // 此时保留上一次成功的目录，否则轮盘里的工具图标会跟着一起消失。
+        if (entries.isEmpty() && (lastSettings.pinnedTargets + lastSettings.innerPinnedTargets)
+                .any { it is PinnedTarget.Sidebar }
+        ) {
+            logger(Log.DEBUG, "SIDEBAR_ENTRIES_EMPTY_KEPT", null)
+        } else {
+            logger(Log.DEBUG, "SIDEBAR_ENTRIES_UPDATED count=${entries.size}", null)
+            sidebarEntryCount = entries.size
+            appCatalog.updateSidebarEntries(entries, lastSettings)
+        }
     }
     private var entryLaunchGeneration = 0L
     private val packageReceiver =
@@ -272,7 +284,10 @@ internal class ColorOsFreeformCoordinator(
             val resuming = !inputEnabled
             inputEnabled = true
             val sidebarPins = settings.pinnedTargets + settings.innerPinnedTargets
-            if ((resuming || selectionChanged) && sidebarPins.any { it is PinnedTarget.Sidebar }) entryCatalog.refresh()
+            val hasSidebarPin = sidebarPins.any { it is PinnedTarget.Sidebar }
+            // 目录为空但确实钉着侧边栏/工具条目时，任何一次设置变化都顺手再拉一次：
+            // 侧边栏被系统清理后服务拉起较慢，不能只靠“打开 Flyna”来恢复工具图标。
+            if (hasSidebarPin && (resuming || selectionChanged || sidebarEntryCount == 0)) entryCatalog.refresh()
             registerPointerListener()
             val catalogEmpty =
                 catalogSnapshot.radialApps.isEmpty() && catalogSnapshot.innerApps.isEmpty()

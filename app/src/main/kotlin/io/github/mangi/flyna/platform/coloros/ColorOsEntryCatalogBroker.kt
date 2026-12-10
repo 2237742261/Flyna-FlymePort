@@ -118,12 +118,16 @@ internal class ColorOsEntryCatalogBroker(
         connection.cancel()
     }
 
+    /**
+     * 只作废进行中的请求，**不清空目录**。
+     * 早期实现在这里回调空列表，侧边栏（smartsidebar）后台被清理或暂时不可用时，
+     * 轮盘里依赖侧边栏目录的工具图标就会凭空消失，直到重新打开 Flyna 拉一次目录才回来。
+     */
     fun invalidate() {
         handler.removeCallbacks(backgroundRetry)
         backgroundRetryPending = false
         backgroundRetryCount = 0
         connection.cancel()
-        onCatalog(emptyList())
     }
 
     private fun publish(entries: List<SelectableEntry>?) {
@@ -142,8 +146,9 @@ internal class ColorOsEntryCatalogBroker(
     }
 
     private companion object {
-        const val MAX_BACKGROUND_RETRIES = 2
-        const val BACKGROUND_RETRY_DELAY_MS = 1_500L
+        // 侧边栏可能被杀后要过一会儿才把服务拉起来；多试几次、间隔放宽，避免目录一直缺工具。
+        const val MAX_BACKGROUND_RETRIES = 6
+        const val BACKGROUND_RETRY_DELAY_MS = 2_500L
     }
 
     private fun sendCatalog(reply: Messenger, id: String, deadline: Long, entries: List<SelectableEntry>?) {

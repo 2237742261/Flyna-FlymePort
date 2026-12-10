@@ -240,7 +240,7 @@ internal class ColorOsAllAppsContent(
 
     /**
      * 最近使用：系统自带的「最近」只保留 4 条，这里改用使用统计自己排，
-     * 取最近 7 天用过的应用按最后使用时间排序；统计不可用时退回原厂列表。
+     * 取最近 7 天用过的应用按前台时长、使用次数和最后使用时间综合排序；统计不可用时退回原厂列表。
      */
     private fun fetchRecentIdentities(): List<Pair<String, Int>> {
         val identities = LinkedHashSet<Pair<String, Int>>()
@@ -257,18 +257,27 @@ internal class ColorOsAllAppsContent(
                         now - RECENT_WINDOW_MS,
                         now,
                     ).orEmpty()
-                stats
-                    .asSequence()
+                val ranked = stats.asSequence()
                     .filter { stat ->
                         val pkg = stat.packageName
                         pkg != null && pkg != BuildConfig.APPLICATION_ID &&
                             (stat.totalTimeInForeground > 0L || stat.lastTimeUsed > 0L)
                     }
-                    .sortedByDescending { it.lastTimeUsed }
-                    .forEach { stat ->
-                        val pkg = stat.packageName ?: return@forEach
-                        identities += pkg to selfUser
+                    // queryUsageStats 常按日返回同一包的多条记录，先跨日聚合，避免一款 App 占满候选槽。
+                    .groupBy { it.packageName!! }
+                    .map { (pkg, daily) ->
+                        val foreground = daily.sumOf { it.totalTimeInForeground.coerceAtLeast(0L) }
+                        // Android 15+ 提供前台区间数，旧 API/设备上不存在；反射失败则不计该项。
+                        val launches = daily.sumOf { stat ->
+                            runCatching { (stat.javaClass.getMethod("getAppLaunchCount").invoke(stat) as? Int) ?: 0 }
+                                .getOrDefault(0).coerceAtLeast(0)
+                        }.toLong()
+                        val lastUsed = daily.maxOfOrNull { it.lastTimeUsed } ?: 0L
+                        val score = foreground + launches * USAGE_LAUNCH_WEIGHT_MS
+                        RankedUsage(pkg, score, lastUsed)
                     }
+                    .sortedWith(compareByDescending<RankedUsage> { it.score }.thenByDescending { it.lastUsed })
+                ranked.forEach { identities += it.packageName to selfUser }
             }
         } catch (_: RuntimeException) {
             // 统计不可用时继续用原厂列表兜底
@@ -612,6 +621,8 @@ internal class ColorOsAllAppsContent(
         return native
     }
 
+    private data class RankedUsage(val packageName: String, val score: Long, val lastUsed: Long)
+
     companion object {
         const val ALL_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.allpanel.AllAppPanelView"
         const val ADAPTER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.allpanel.AllAppRecyclerAdapter"
@@ -621,6 +632,7 @@ internal class ColorOsAllAppsContent(
         const val VIEW_TYPE_CLASS = "com.oplus.smartsidebar.panelview.data.ViewType"
         const val ENTRY_HELPER_CLASS = "com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper"
         const val RECENT_HEADER_KEY = "flyna_recent_header"
+        private const val USAGE_LAUNCH_WEIGHT_MS = 5L * 60 * 1000
         const val MAX_RECENT_ITEMS = 12
         const val MAX_RECENT_CANDIDATES = 40
         const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000

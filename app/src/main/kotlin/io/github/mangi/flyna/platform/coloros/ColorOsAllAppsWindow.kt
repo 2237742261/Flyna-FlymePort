@@ -110,7 +110,7 @@ internal class ColorOsAllAppsWindow(
         val safe = metrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val initial = AllAppsPanelGeometry.calculate(
             metrics.bounds.width(), metrics.bounds.height(), dimensions, mode, leftSide,
-            safe.left, safe.top, safe.right, safe.bottom,
+            safe.left, safe.top, safe.right, safe.bottom, verticalShift = verticalShiftPx(),
         )
         initialBounds = initial
         // 根窗口透明且覆盖全屏，仅负责吃住窗外触摸；实际可见内容仍是按几何放置的小卡片。
@@ -243,6 +243,10 @@ internal class ColorOsAllAppsWindow(
         }
     }
 
+    private fun verticalShiftPx(): Int =
+        if (mode == AllAppsPanelGeometry.Mode.Landscape) 0
+        else (112f * context.resources.displayMetrics.density).toInt()
+
     private fun back() = safely {
         if (!exiting && !content.leaveSearch()) dismiss()
     }
@@ -255,7 +259,7 @@ internal class ColorOsAllAppsWindow(
         // 键盘弹出只改变 IME 层，不参与面板位置计算。
         val bounds = AllAppsPanelGeometry.calculate(
             root.width, root.height, dimensions, mode, leftSide,
-            safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: 0, safe?.bottom ?: 0,
+            safe?.left ?: 0, safe?.top ?: 0, safe?.right ?: 0, safe?.bottom ?: 0, verticalShift = verticalShiftPx(),
         )
         val params = card.layoutParams as FrameLayout.LayoutParams
         if (params.width == bounds.width && params.height == bounds.height &&

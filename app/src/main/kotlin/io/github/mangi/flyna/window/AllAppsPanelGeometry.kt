@@ -10,6 +10,7 @@ internal object AllAppsPanelGeometry {
     fun calculate(
         width: Int, height: Int, dimensions: Dimensions, mode: Mode, leftSide: Boolean,
         insetLeft: Int = 0, insetTop: Int = 0, insetRight: Int = 0, insetBottom: Int = 0,
+        verticalShift: Int = 0,
     ): Bounds {
         val d = dimensions
         val usableWidth = (width - insetLeft - insetRight).coerceAtLeast(1)
@@ -21,12 +22,13 @@ internal object AllAppsPanelGeometry {
             Mode.Landscape -> d.minMargin
             Mode.Tabletop -> height / 2 + d.minMargin
         }.coerceAtLeast(0)
+        val shiftedTop = (desiredTop + verticalShift).coerceAtMost(height - insetBottom - 1)
         val desiredHeight = when (mode) {
             Mode.Portrait -> min(d.maxHeight, d.portraitHeight)
             Mode.LargePortrait -> min(d.maxHeight, height - 2 * d.maxMargin)
             else -> height - desiredTop - d.minMargin
         }
-        val top = desiredTop.coerceIn(insetTop, maxOf(insetTop, height - insetBottom - 1))
+        val top = shiftedTop.coerceIn(insetTop, maxOf(insetTop, height - insetBottom - 1))
         val panelHeight = min(desiredHeight, min(usableHeight, height - insetBottom - top)).coerceAtLeast(1)
         val left = (if (leftSide) d.gap else width - d.gap - panelWidth)
             .coerceIn(insetLeft, maxOf(insetLeft, width - insetRight - panelWidth))
