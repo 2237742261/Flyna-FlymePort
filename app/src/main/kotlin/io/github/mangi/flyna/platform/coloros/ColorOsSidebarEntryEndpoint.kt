@@ -204,7 +204,7 @@ internal class ColorOsSidebarEntryEndpoint(
 
     private fun launchAllowed(target: PinnedTarget.Sidebar): Boolean = allowed() &&
         target.userId == (Process.myUid() / 100_000) && configuration.snapshot.enabled &&
-        target in configuration.snapshot.pinnedTargets
+        target in configuration.snapshot.pinnedTargets + configuration.snapshot.innerPinnedTargets
 
     private fun execute(request: Request, action: () -> Unit) {
         try {
