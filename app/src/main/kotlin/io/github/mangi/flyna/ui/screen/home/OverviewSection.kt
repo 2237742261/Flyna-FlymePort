@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -342,12 +343,27 @@ private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<Selectable
         label = "pinned-shortcut-preview",
     ) { rowIndex ->
         val row = rows[rowIndex.coerceIn(rows.indices)]
-        Row(
+        val density = LocalDensity.current
+        val iconPx = with(density) { PINNED_PREVIEW_ICON_DP.dp.roundToPx() }
+        val overlapPx = with(density) { (-PINNED_PREVIEW_OVERLAP_DP).dp.roundToPx() }
+        // Negative Arrangement.spacedBy allows Row children to be measured with reduced width on some
+        // Compose versions; manual fixed-size placement guarantees the trailing icon stays circular.
+        Layout(
+            content = { row.forEach { entry -> PinnedIcon(entry) } },
             modifier = Modifier.fillMaxWidth().height(viewportHeight),
-            horizontalArrangement = Arrangement.spacedBy(PINNED_PREVIEW_OVERLAP_DP.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            row.forEach { entry -> PinnedIcon(entry) }
+        ) { measurables, constraints ->
+            val placeables = measurables.map { it.measure(Constraints.fixed(iconPx, iconPx)) }
+            val desiredWidth = if (placeables.isEmpty()) 0 else
+                placeables.size * iconPx - (placeables.size - 1) * overlapPx
+            val layoutWidth = desiredWidth.coerceAtLeast(constraints.minWidth)
+                .coerceAtMost(constraints.maxWidth)
+            val layoutHeight = iconPx.coerceAtLeast(constraints.minHeight)
+                .coerceAtMost(constraints.maxHeight)
+            layout(layoutWidth, layoutHeight) {
+                placeables.forEachIndexed { index, placeable ->
+                    placeable.placeRelative(index * (iconPx - overlapPx), 0)
+                }
+            }
         }
     }
 }
