@@ -17,8 +17,8 @@ android {
         minSdk = 35
         targetSdk = 37
         //noinspection HighAppVersionCode
-        versionCode = 2026113038
-        versionName = "0.4.18"
+        versionCode = 2026113039
+        versionName = "0.4.19"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -88,6 +88,7 @@ java {
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.animation)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
