@@ -21,7 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -310,62 +308,46 @@ private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<Selectable
         }
     }
 
-    val density = LocalDensity.current
-    val maxCount = rows.maxOf { it.size }
     val viewportHeight = PINNED_PREVIEW_ICON_DP.dp
 
-    // 卡片宽度在不同屏幕/布局下会变；以最满的一排计算等尺寸图标，最多 38dp，绝不横向裁掉末尾。
-    BoxWithConstraints(
+    // 单行视窗轮播；图标条沿用原作者的轻微重叠排布（28dp 图标、-5dp 间距）。
+    AnimatedContent(
+        targetState = shownRow,
         modifier = Modifier
             .fillMaxWidth()
             .height(viewportHeight)
             .clipToBounds(),
-    ) {
-        val gap = PINNED_PREVIEW_GAP.dp
-        val iconSize = minOf(
-            PINNED_PREVIEW_ICON_DP.dp,
-            ((maxWidth - gap * (maxCount - 1)) / maxCount).coerceAtLeast(PINNED_PREVIEW_MIN_ICON_DP.dp),
-        )
-        val icon = with(density) { iconSize.roundToPx() }
-
-        // 固定单行视窗：外圈向上移出时内圈从下方进入；反向切换时反过来。
-        AnimatedContent(
-            targetState = shownRow,
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopStart,
-            transitionSpec = {
-                if (targetState > initialState) {
-                    slideInVertically(
+        contentAlignment = Alignment.CenterStart,
+        transitionSpec = {
+            if (targetState > initialState) {
+                slideInVertically(
+                    animationSpec = tween(PINNED_PREVIEW_SLIDE_MS),
+                    initialOffsetY = { it },
+                ) + fadeIn(animationSpec = tween(PINNED_PREVIEW_FADE_MS)) togetherWith
+                    slideOutVertically(
                         animationSpec = tween(PINNED_PREVIEW_SLIDE_MS),
-                        initialOffsetY = { it },
-                    ) + fadeIn(animationSpec = tween(PINNED_PREVIEW_FADE_MS)) togetherWith
-                        slideOutVertically(
-                            animationSpec = tween(PINNED_PREVIEW_SLIDE_MS),
-                            targetOffsetY = { -it },
-                        ) + fadeOut(animationSpec = tween(PINNED_PREVIEW_FADE_MS))
-                } else {
-                    slideInVertically(
+                        targetOffsetY = { -it },
+                    ) + fadeOut(animationSpec = tween(PINNED_PREVIEW_FADE_MS))
+            } else {
+                slideInVertically(
+                    animationSpec = tween(PINNED_PREVIEW_SLIDE_MS),
+                    initialOffsetY = { -it },
+                ) + fadeIn(animationSpec = tween(PINNED_PREVIEW_FADE_MS)) togetherWith
+                    slideOutVertically(
                         animationSpec = tween(PINNED_PREVIEW_SLIDE_MS),
-                        initialOffsetY = { -it },
-                    ) + fadeIn(animationSpec = tween(PINNED_PREVIEW_FADE_MS)) togetherWith
-                        slideOutVertically(
-                            animationSpec = tween(PINNED_PREVIEW_SLIDE_MS),
-                            targetOffsetY = { it },
-                        ) + fadeOut(animationSpec = tween(PINNED_PREVIEW_FADE_MS))
-                }.using(SizeTransform(clip = true))
-            },
-            label = "pinned-shortcut-preview",
-        ) { rowIndex ->
-            val row = rows[rowIndex.coerceIn(rows.indices)]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(viewportHeight),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                row.forEach { entry -> PinnedIcon(entry, iconSize = icon) }
-            }
+                        targetOffsetY = { it },
+                    ) + fadeOut(animationSpec = tween(PINNED_PREVIEW_FADE_MS))
+            }.using(SizeTransform(clip = true))
+        },
+        label = "pinned-shortcut-preview",
+    ) { rowIndex ->
+        val row = rows[rowIndex.coerceIn(rows.indices)]
+        Row(
+            modifier = Modifier.fillMaxWidth().height(viewportHeight),
+            horizontalArrangement = Arrangement.spacedBy(PINNED_PREVIEW_OVERLAP_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            row.forEach { entry -> PinnedIcon(entry) }
         }
     }
 }
@@ -373,18 +355,17 @@ private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<Selectable
 private const val PINNED_PREVIEW_HOLD_MS = 2_200L
 private const val PINNED_PREVIEW_SLIDE_MS = 380
 private const val PINNED_PREVIEW_FADE_MS = 180
-private const val PINNED_PREVIEW_ICON_DP = 38
-private const val PINNED_PREVIEW_MIN_ICON_DP = 22
-private const val PINNED_PREVIEW_GAP = 5
+private const val PINNED_PREVIEW_ICON_DP = 28
+private const val PINNED_PREVIEW_OVERLAP_DP = -5
 
 @Composable
-private fun PinnedIcon(entry: SelectableEntry, iconSize: Int) {
+private fun PinnedIcon(entry: SelectableEntry) {
     val ringColor = MiuixTheme.colorScheme.surfaceContainer
     val outlineColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)
     val iconBitmap = remember(entry.icon) { entry.icon.asImageBitmap() }
     Box(
         modifier = Modifier
-            .size(with(LocalDensity.current) { iconSize.toDp() })
+            .size(PINNED_PREVIEW_ICON_DP.dp)
             .background(ringColor, CircleShape)
             .padding(1.5.dp),
     ) {
