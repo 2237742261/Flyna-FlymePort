@@ -353,15 +353,20 @@ private fun PinnedIconsRows(outer: List<SelectableEntry>, inner: List<Selectable
             modifier = Modifier.fillMaxWidth().height(viewportHeight),
         ) { measurables, constraints ->
             val placeables = measurables.map { it.measure(Constraints.fixed(iconPx, iconPx)) }
-            val desiredWidth = if (placeables.isEmpty()) 0 else
-                placeables.size * iconPx - (placeables.size - 1) * overlapPx
+            val count = placeables.size
+            val desiredStep = iconPx - overlapPx
+            // 保留原作 5dp 叠放；若卡片可用宽度不足，就仅增加重叠量，保证最后一个圆形图标完整显示。
+            val fittingStep = if (count <= 1) desiredStep else
+                ((constraints.maxWidth - iconPx).coerceAtLeast(0)) / (count - 1)
+            val step = minOf(desiredStep, fittingStep).coerceAtLeast(1)
+            val desiredWidth = if (count == 0) 0 else iconPx + (count - 1) * step
             val layoutWidth = desiredWidth.coerceAtLeast(constraints.minWidth)
                 .coerceAtMost(constraints.maxWidth)
             val layoutHeight = iconPx.coerceAtLeast(constraints.minHeight)
                 .coerceAtMost(constraints.maxHeight)
             layout(layoutWidth, layoutHeight) {
                 placeables.forEachIndexed { index, placeable ->
-                    placeable.placeRelative(index * (iconPx - overlapPx), 0)
+                    placeable.placeRelative(index * step, 0)
                 }
             }
         }
