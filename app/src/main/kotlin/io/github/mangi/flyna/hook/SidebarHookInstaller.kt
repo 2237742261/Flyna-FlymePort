@@ -43,7 +43,17 @@ internal class SidebarHookInstaller(private val module: XposedModule, private va
             val adapter = allClass.getDeclaredMethod("getAllAppAdapter")
             require(adapter.returnType.name == ColorOsAllAppsContent.ADAPTER_CLASS)
             val mainClass = loader.loadClass(ColorOsAllAppsContent.MAIN_CLASS)
-            val changeState = mainClass.getDeclaredMethod("changeState", loader.loadClass("${ColorOsAllAppsContent.MAIN_CLASS}\$State"))
+            val stateClass = loader.loadClass("${ColorOsAllAppsContent.MAIN_CLASS}\$State")
+            // SmartSideBar 17.13 still exposed changeState(State); after the system update this
+            // method disappeared while public setMState(State) remained. Observe either exact
+            // method so the custom panel bridge keeps installing across both API shapes.
+            val changeState = try {
+                mainClass.getDeclaredMethod("changeState", stateClass)
+            } catch (_: NoSuchMethodException) {
+                mainClass.getMethod("setMState", stateClass).also {
+                    log(Log.INFO, "ALL_APPS_STATE_HOOK_FALLBACK_SET_M_STATE", null)
+                }
+            }
 
             handles += module.hook(bind).setId("flyna.allapps.bind")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
