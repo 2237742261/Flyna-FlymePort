@@ -63,6 +63,28 @@ class PinnedCatalogLogicTest {
     }
 
     @Test
+    fun splitPinnedForPanelShowsOuterOverflowAsCommonAndPromotesAfterRemoval() {
+        val pins = (1..8).map { PinnedTarget.App("pkg.$it", "pkg.$it.Main") }
+        val split = splitPinnedForPanel(pins, wheelLimit = 6, showCommon = true)
+        assertEquals(pins.take(6), split.wheel)
+        assertEquals(pins.drop(6), split.common)
+
+        // 从轮盘移除第 3 个后，原常用首项自动补进轮盘前缀。
+        val afterRemoval = pins.filterNot { it == pins[2] }
+        val promoted = splitPinnedForPanel(afterRemoval, wheelLimit = 6, showCommon = true)
+        assertEquals(listOf(pins[0], pins[1], pins[3], pins[4], pins[5], pins[6]), promoted.wheel)
+        assertEquals(listOf(pins[7]), promoted.common)
+    }
+
+    @Test
+    fun splitPinnedForPanelCanHideInnerOverflow() {
+        val pins = (1..8).map { PinnedTarget.App("pkg.$it", "pkg.$it.Main") }
+        val split = splitPinnedForPanel(pins, wheelLimit = 5, showCommon = false)
+        assertEquals(pins.take(5), split.wheel)
+        assertTrue(split.common.isEmpty())
+    }
+
+    @Test
     fun togglePinnedTargetAddsRemovesAndEnforcesLimit() {
         val targets = (1..6).map { PinnedTarget.App("pkg.$it", "pkg.$it.Main") }
         val seventh = PinnedTarget.App("pkg.7", "pkg.7.Main")

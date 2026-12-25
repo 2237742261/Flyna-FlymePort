@@ -163,11 +163,13 @@ private fun OverviewDualCards(
     val entryMap = remember(allEntries) { allEntries.associateBy(SelectableEntry::target) }
     val pinnedEntries = remember(state.settings.pinnedTargets, entryMap) {
         state.settings.pinnedTargets.mapNotNull { entryMap[it] }
+            .take(ModulePreferences.MAX_OUTER_PINNED_APPS)
     }
     val innerPinnedEntries = remember(state.settings.innerPinnedTargets, entryMap) {
         state.settings.innerPinnedTargets.mapNotNull { entryMap[it] }
+            .take(ModulePreferences.MAX_INNER_PINNED_APPS)
     }
-    val pinnedTotal = state.settings.pinnedTargets.size + state.settings.innerPinnedTargets.size
+    val pinnedTotal = pinnedEntries.size + innerPinnedEntries.size
 
     Row(
         modifier = Modifier

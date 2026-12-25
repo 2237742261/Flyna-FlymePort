@@ -71,7 +71,7 @@ internal data class ModuleSettingsSnapshot(
         if (pinsSaved) {
             editor.putString(
                 ModulePreferences.KEY_PINNED_TARGETS,
-                PinnedTargetCodec.encodeList(pinnedTargets, ModulePreferences.MAX_OUTER_PINNED_APPS),
+                PinnedTargetCodec.encodeList(pinnedTargets, ModulePreferences.MAX_OUTER_PINNED_STORED),
             )
         } else {
             editor.remove(ModulePreferences.KEY_PINNED_TARGETS)
@@ -79,11 +79,13 @@ internal data class ModuleSettingsSnapshot(
         if (innerPinsSaved) {
             editor.putString(
                 ModulePreferences.KEY_INNER_PINNED_TARGETS,
-                PinnedTargetCodec.encodeList(innerPinnedTargets, ModulePreferences.MAX_INNER_PINNED_APPS),
+                PinnedTargetCodec.encodeList(innerPinnedTargets, ModulePreferences.MAX_INNER_PINNED_STORED),
             )
         } else if (innerPinnedTargets.isEmpty()) {
             editor.remove(ModulePreferences.KEY_INNER_PINNED_TARGETS)
         }
+        // 旧版曾写过 favorite_targets_v1（已废弃并入固定列表溢出），清掉避免残留。
+        editor.remove("favorite_targets_v1")
         editor.remove(ModulePreferences.KEY_CORNER_PINS)
         return editor
     }
@@ -127,7 +129,10 @@ internal data class ModuleSettingsSnapshot(
             val hasTargets = preferences.contains(ModulePreferences.KEY_PINNED_TARGETS)
             val pinsSaved = hasTargets || preferences.contains(ModulePreferences.KEY_CORNER_PINS)
             val pins = if (hasTargets) {
-                PinnedTargetCodec.decodeList(preferences.getString(ModulePreferences.KEY_PINNED_TARGETS, "").orEmpty())
+                PinnedTargetCodec.decodeList(
+                    preferences.getString(ModulePreferences.KEY_PINNED_TARGETS, "").orEmpty(),
+                    ModulePreferences.MAX_OUTER_PINNED_STORED,
+                )
             } else {
                 PinnedTargetCodec.decodeLegacy(preferences.getString(ModulePreferences.KEY_CORNER_PINS, "").orEmpty())
             }
@@ -136,7 +141,7 @@ internal data class ModuleSettingsSnapshot(
                 if (innerPinsSaved) {
                     PinnedTargetCodec.decodeList(
                         preferences.getString(ModulePreferences.KEY_INNER_PINNED_TARGETS, "").orEmpty(),
-                        ModulePreferences.MAX_INNER_PINNED_APPS,
+                        ModulePreferences.MAX_INNER_PINNED_STORED,
                     )
                 } else {
                     emptyList()

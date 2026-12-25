@@ -32,6 +32,24 @@
             android:name="uxicon_support_editicon"
             android:value="true" />
 
+        <!-- 更多面板「管理」里的 +/−：面板在 smartsidebar:ui，写固定列表必须回 App 进程经 Xposed 服务。
+             接收端校验调用方 UID 只接受本模块或 com.coloros.smartsidebar。 -->
+        <receiver
+            android:name=".framework.PinCommandReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.mangi.flyna.action.PIN_TOGGLE" />
+                <action android:name="io.github.mangi.flyna.action.PIN_REORDER" />
+                <action android:name="io.github.mangi.flyna.action.PIN_WAKE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 更多面板「管理」保活：进入管理时面板 bindService 静默拉起本 App 进程并保活，
+             点完成/关闭面板时 unbind，随后进程自行结束（前台有界面则跳过）。无敏感行为。 -->
+        <service
+            android:name=".framework.PinSessionService"
+            android:exported="true" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode"

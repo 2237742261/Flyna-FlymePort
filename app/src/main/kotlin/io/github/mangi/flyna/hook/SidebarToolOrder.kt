@@ -19,16 +19,23 @@ internal class SidebarToolOrder(
             val method: Method =
                 helper.declaredMethods.firstOrNull {
                     it.name == "getAllAppListForTool" && it.parameterCount == 0
+                } ?: helper.declaredMethods.firstOrNull {
+                    // SmartSideBar 17.13.0 把 getAllAppListForTool 改成静态 d()，返回工具列表。
+                    it.name == "d" && it.parameterCount == 0 &&
+                        java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                        List::class.java.isAssignableFrom(it.returnType)
                 } ?: return
             val beanClass = loader.loadClass(BEAN_CLASS)
-            val label = beanClass.getMethod("getLabel")
+            val label = beanClass.methodOrNull("getLabel")
+            val labelField = beanClass.fieldOrNull("b")
+            if (label == null && labelField == null) return
             module.hook(method)
                 .setId("flyna.sidebar.tool_order")
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
                     val original = chain.proceed()
                     val list = original as? List<*> ?: return@intercept original
-                    reorder(list, label)
+                    reorder(list) { bean -> runCatching { label?.invoke(bean) ?: labelField?.get(bean) }.getOrNull()?.toString() }
                 }
             log(Log.INFO, "TOOL_ORDER_HOOK_INSTALLED", null)
         } catch (throwable: Throwable) {
@@ -36,13 +43,9 @@ internal class SidebarToolOrder(
         }
     }
 
-    private fun reorder(list: List<*>, label: Method): List<*> {
+    private fun reorder(list: List<*>, labelOf: (Any?) -> String?): List<*> {
         if (list.size < HEAD_ORDER.size) return list
-        val labelOf: (Any?) -> String? = { bean ->
-            if (bean == null) null
-            else runCatching { label.invoke(bean)?.toString() }.getOrNull()
-        }
-        val current = list.take(HEAD_ORDER.size).map(labelOf)
+        val current = list.take(HEAD_ORDER.size).map { bean -> labelOf(bean) }
         if (HEAD_ORDER.indices.all { index -> matches(HEAD_ORDER[index], current.getOrNull(index)) }) {
             return list
         }
@@ -76,3 +79,9 @@ internal class SidebarToolOrder(
         val HEAD_ORDER = listOf("微信扫一扫", "支付宝扫一扫", "微信支付", "支付宝付款")
     }
 }
+
+private fun Class<*>.methodOrNull(name: String, vararg args: Class<*>): Method? =
+    try { getMethod(name, *args) } catch (_: NoSuchMethodException) { null }
+
+private fun Class<*>.fieldOrNull(name: String): java.lang.reflect.Field? =
+    try { getField(name) } catch (_: NoSuchFieldException) { null }

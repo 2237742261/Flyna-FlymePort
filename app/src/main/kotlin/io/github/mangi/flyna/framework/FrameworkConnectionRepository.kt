@@ -106,7 +106,7 @@ internal class FrameworkConnectionRepository(private val context: Context) {
                 pinnedTargets =
                     io.github.mangi.flyna.config.PinnedTargetCodec.normalize(
                         components,
-                        ModulePreferences.MAX_OUTER_PINNED_APPS,
+                        ModulePreferences.MAX_OUTER_PINNED_STORED,
                     ),
             )
         }
@@ -118,7 +118,7 @@ internal class FrameworkConnectionRepository(private val context: Context) {
                 innerPinnedTargets =
                     io.github.mangi.flyna.config.PinnedTargetCodec.normalize(
                         components,
-                        ModulePreferences.MAX_INNER_PINNED_APPS,
+                        ModulePreferences.MAX_INNER_PINNED_STORED,
                     ),
             )
         }
@@ -133,11 +133,11 @@ internal class FrameworkConnectionRepository(private val context: Context) {
                 cornerArcWidthDp = ModulePreferences.coerceCornerArcWidthDp(snapshot.cornerArcWidthDp),
                 pinnedTargets = PinnedTargetCodec.normalize(
                     snapshot.pinnedTargets,
-                    ModulePreferences.MAX_OUTER_PINNED_APPS,
+                    ModulePreferences.MAX_OUTER_PINNED_STORED,
                 ),
                 innerPinnedTargets = PinnedTargetCodec.normalize(
                     snapshot.innerPinnedTargets,
-                    ModulePreferences.MAX_INNER_PINNED_APPS,
+                    ModulePreferences.MAX_INNER_PINNED_STORED,
                 ),
             )
         }
@@ -209,7 +209,7 @@ internal class FrameworkConnectionRepository(private val context: Context) {
                 ModulePreferences.EXTRA_PINNED_TARGETS,
                 PinnedTargetCodec.encodeList(
                     settings.pinnedTargets,
-                    ModulePreferences.MAX_OUTER_PINNED_APPS,
+                    ModulePreferences.MAX_OUTER_PINNED_STORED,
                 ),
             )
             putExtra(ModulePreferences.EXTRA_PINS_SAVED, settings.pinsSaved)
@@ -217,7 +217,7 @@ internal class FrameworkConnectionRepository(private val context: Context) {
                 ModulePreferences.EXTRA_INNER_PINNED_TARGETS,
                 PinnedTargetCodec.encodeList(
                     settings.innerPinnedTargets,
-                    ModulePreferences.MAX_INNER_PINNED_APPS,
+                    ModulePreferences.MAX_INNER_PINNED_STORED,
                 ),
             )
             putExtra(ModulePreferences.EXTRA_INNER_PINS_SAVED, settings.innerPinsSaved)

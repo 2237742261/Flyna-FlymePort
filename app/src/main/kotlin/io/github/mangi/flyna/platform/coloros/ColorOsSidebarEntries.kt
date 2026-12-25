@@ -1,6 +1,7 @@
 package io.github.mangi.flyna.platform.coloros
 
 import android.content.ComponentName
+import android.content.Intent
 import android.content.Context
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
@@ -8,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
+import android.os.Bundle
 import android.os.UserHandle
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
@@ -15,51 +17,122 @@ import io.github.mangi.flyna.apps.SelectableEntry
 import io.github.mangi.flyna.config.PinnedTarget
 import io.github.mangi.flyna.config.PinnedTargetCodec
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 /** 侧边栏目录及执行适配；不保存原生条目，不自行初始化厂商数据所有者。 */
 internal class ColorOsSidebarEntries(private val context: Context, loader: ClassLoader) {
     private val helperClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.EntryBeanHelper")
-    private val active = helperClass.getMethod("getActiveInstance")
-    private val tools = helperClass.getMethod("getAllAppListForTool")
-    private val apps = helperClass.getMethod("getShownShortcuts")
-    private val shownApps = helperClass.getMethod("getShownApps")
+    // Legacy SmartSideBar exposed named helper accessors. New 17.13.0 removes them, stores the
+    // active owner in static field `c`, exposes tools via static d(), user entries via e(), and
+    // keeps all data proxies in owner.a where each DataProxy.f() returns its current beans.
+    private val active = helperClass.getMethodOrNull("getActiveInstance")
+    private val activeField = helperClass.getFieldOrNull("c")
+    private val tools = helperClass.getMethodOrNull("getAllAppListForTool")
+    private val modernTools = helperClass.getMethodOrNull("d")
+    private val apps = helperClass.getMethodOrNull("getShownShortcuts")
+    private val shownApps = helperClass.getMethodOrNull("getShownApps")
+    private val ownerProxies = helperClass.getFieldOrNull("a")
+    private val dataProxyClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.proxies.DataProxy")
+    private val proxyEntries = dataProxyClass.getMethodOrNull("f")
+    private val modernUserEntries = helperClass.getMethodOrNull("e")
     private val beanClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.models.beans.EntryBean")
-    private val type = beanClass.getMethod("getType")
-    private val category = beanClass.getMethod("getCategory")
-    private val alias = beanClass.getMethod("getAlias")
-    private val label = beanClass.getMethod("getLabel")
-    private val pkg = beanClass.getMethod("getPkg")
-    private val activity = beanClass.getMethod("getActivity")
-    private val cloned = beanClass.getMethod("isCloned")
-    private val cloneUserId = beanClass.getMethod("getMutiUserId")
-    private val hidden = beanClass.getMethod("isHidden")
-    private val iconRes = beanClass.getMethod("getIconRes")
+    // New SmartSideBar 17.13.0 EntryBean is a parcelable data class: its getters disappeared and
+    // values live in public fields (ItemBean.a alias, b label, c iconRes, m type; EntryBean.t
+    // category, p pkg, q activity, r cloned, A mutiUserId, w hidden). Keep both access shapes.
+    private val type = beanClass.getMethodOrNull("getType")
+    private val category = beanClass.getMethodOrNull("getCategory")
+    private val alias = beanClass.getMethodOrNull("getAlias")
+    private val label = beanClass.getMethodOrNull("getLabel")
+    private val pkg = beanClass.getMethodOrNull("getPkg")
+    private val activity = beanClass.getMethodOrNull("getActivity")
+    private val cloned = beanClass.getMethodOrNull("isCloned")
+    private val cloneUserId = beanClass.getMethodOrNull("getMutiUserId")
+    private val hidden = beanClass.getMethodOrNull("isHidden")
+    private val iconRes = beanClass.getMethodOrNull("getIconRes")
+    private val typeField = beanClass.getFieldOrNull("m")
+    private val categoryField = beanClass.getFieldOrNull("t")
+    private val aliasField = beanClass.getFieldOrNull("a")
+    private val labelField = beanClass.getFieldOrNull("b")
+    private val pkgField = beanClass.getFieldOrNull("p")
+    private val activityField = beanClass.getFieldOrNull("q")
+    private val clonedField = beanClass.getFieldOrNull("r")
+    private val cloneUserIdField = beanClass.getFieldOrNull("A")
+    private val hiddenField = beanClass.getFieldOrNull("w")
+    private val iconResField = beanClass.getFieldOrNull("c")
+
+    private fun valueOf(bean: Any, method: Method?, field: java.lang.reflect.Field?): Any? =
+        if (method != null) method.invoke(bean) else field?.get(bean)
+
+    private fun typeOf(bean: Any): Int? = valueOf(bean, type, typeField) as? Int
+    private fun categoryOf(bean: Any): Int? = valueOf(bean, category, categoryField) as? Int
+    private fun aliasOf(bean: Any): String? = valueOf(bean, alias, aliasField) as? String
+    private fun labelOf(bean: Any): String? = valueOf(bean, label, labelField) as? String
+    private fun pkgOf(bean: Any): String? = valueOf(bean, pkg, pkgField) as? String
+    private fun activityOf(bean: Any): String? = valueOf(bean, activity, activityField) as? String
+    private fun clonedOf(bean: Any): Boolean = valueOf(bean, cloned, clonedField) == true
+    private fun cloneUserIdOf(bean: Any): Int? = valueOf(bean, cloneUserId, cloneUserIdField) as? Int
+    private fun hiddenOf(bean: Any): Boolean = valueOf(bean, hidden, hiddenField) == true
+    private fun iconResOf(bean: Any): Int = (valueOf(bean, iconRes, iconResField) as? Int) ?: 0
     private val routeClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.utils.PageRoutUtils")
-    private val launchTool = routeClass.getMethod("startSysTool", beanClass)
-    private val launchShortcut = routeClass.getMethod("startShortcut", beanClass)
-    private val launchApp = routeClass.getMethod("startNormalApp", beanClass)
+    // SmartSideBar 17.13.0 重命名了启动入口：PageRoutUtils 只剩 handleApp f(EntryBean)；工具走
+    // ToolEntryHelper.b.a(别名) → AbsTool（写 g=ItemBean.o 后调 k()）；快捷方式走
+    // ShortcutEntryHelper.e(别名) 解析 Intent。全部按可选反射取得，单个入口缺失只降级该类
+    // 条目，不再让构造整体抛异常把目录读空。
+    private val launchApp = routeClass.getMethodOrNull("f", beanClass)
+    private val toolHelperClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.ToolEntryHelper")
+    private val toolHelperActive = toolHelperClass.getFieldOrNull("b")
+    private val toolLookup = toolHelperClass.getMethodOrNull("a", String::class.java)
+    private val absToolClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.models.tools.AbsTool")
+    private val absToolKind = absToolClass.getFieldOrNull("g")
+    private val absToolHandle = absToolClass.getMethodOrNull("k")
+    private val itemTypeField = beanClass.getFieldOrNull("o")
     private val shortcutClass = loader.loadClass("com.oplus.smartsidebar.panelview.edgepanel.data.entrybeans.ShortcutEntryHelper")
-    private val shortcuts = shortcutClass.getMethod("getActiveInstance")
-    private val shortcut = shortcutClass.getMethod("getShortcut", String::class.java)
-    private val shortcutIcon = shortcut.returnType.getMethod("getIcon")
+    private val shortcuts = shortcutClass.getMethodOrNull("getActiveInstance")
+    private val shortcutsField = shortcutClass.getFieldOrNull("h")
+    private val shortcut = shortcutClass.getMethodOrNull("getShortcut", String::class.java)
+        ?: shortcutClass.getMethodOrNull("a", String::class.java)
+        ?: throw NoSuchMethodException("ShortcutEntryHelper shortcut lookup")
+    private val shortcutIcon = shortcut.returnType.getMethodOrNull("getIcon")
+    private val shortcutIconField = shortcut.returnType.getFieldOrNull("c")
+        ?: shortcut.returnType.getDeclaredFieldOrNull("c")
+    // 17.13.0 快捷方式启动：静态 e(别名) 把快捷方式 URI 解析成 Intent；Shortcut.b 本身也是 Intent；
+    // 都拿不到时回退厂商 rg1.I(pkg, activity, Bundle, UserHandle)。
+    private val shortcutIntentParse = shortcutClass.getMethodOrNull("e", String::class.java)
+    private val shortcutIntentField = shortcut.returnType.getFieldOrNull("b")
+    private val shortcutLaunchFallback = loader.loadClass("rg1").getMethodOrNull(
+        "I", String::class.java, String::class.java, Bundle::class.java, UserHandle::class.java,
+    )
+    // 17.13.0：ViewDataHandlerImpl 不再暴露 getMPanelMainView()/INSTANCE 字段，而是静态字段
+    // a=单例、b=PanelMainView；旧版仍走原方法。两边都做可选，取不到只降级就绪判断。
     private val handlerClass = loader.loadClass(ColorOsAllAppsContent.HANDLER_CLASS)
-    private val handler = handlerClass.getField("INSTANCE").get(null)
-    private val getMain = handlerClass.getMethod("getMPanelMainView")
-    private val getState = getMain.returnType.getMethod("getMState")
+    private val handler = handlerClass.getFieldOrNull("INSTANCE")?.get(null)
+    private val legacyGetMain = handlerClass.getMethodOrNull("getMPanelMainView")
+    private val mainField = handlerClass.getFieldOrNull("b")
+    private val mainClass = loader.loadClass(ColorOsAllAppsContent.MAIN_CLASS)
+    private val getState = mainClass.getMethodOrNull("getMState")
+        ?: (legacyGetMain?.returnType?.getMethodOrNull("getMState"))
 
-    fun ready(): Boolean = active.call(null) != null && getMain.call(handler) != null
+    private fun activeOwner(): Any? = active?.invoke(null) ?: activeField?.get(null)
 
-    fun sidebarHidden(): Boolean = getMain.call(handler)?.let { (getState.call(it) as? Enum<*>)?.name } == "FLOAT_BAR_SHOWING"
+    private fun mainView(): Any? =
+        legacyGetMain?.let { runCatching { handler?.let(it::invoke) }.getOrNull() }
+            ?: runCatching { mainField?.get(null) }.getOrNull()
+
+    fun ready(): Boolean = activeOwner() != null && mainView() != null
+
+    fun sidebarHidden(): Boolean =
+        mainView()?.let { main -> (getState?.let { runCatching { it.invoke(main) }.getOrNull() } as? Enum<*>)?.name } ==
+            "FLOAT_BAR_SHOWING"
 
     /** 与原生全部面板一致，在工作线程获取目录；图标压到固定上限后才跨进程传输。 */
     fun load(userId: Int): List<SelectableEntry> = entries(includeClones = true).mapNotNull { bean ->
         val target = target(bean, userId) ?: return@mapNotNull null
-        val packageName = pkg.call(bean) as? String ?: ""
+        val packageName = pkgOf(bean) ?: ""
         val cloneInfo = if (target.kind == PinnedTarget.Kind.CloneApp) {
             clonedActivityInfo(bean, packageName) ?: return@mapNotNull null
         } else null
-        val title = (label.call(bean) as? String)?.takeIf { it.isNotBlank() }
+        val title = labelOf(bean)?.takeIf { it.isNotBlank() }
             ?: cloneInfo?.label?.toString()?.takeIf { it.isNotBlank() }
             ?: return@mapNotNull null
         SelectableEntry(
@@ -78,33 +151,95 @@ internal class ColorOsSidebarEntries(private val context: Context, loader: Class
 
     fun launch(target: PinnedTarget.Sidebar, current: Any): Boolean {
         if (!beanClass.isInstance(current) || target(current, target.userId) != target) return false
-        when (target.kind) {
-            PinnedTarget.Kind.Tool -> launchTool
-            PinnedTarget.Kind.Shortcut -> launchShortcut
-            PinnedTarget.Kind.AppEntry, PinnedTarget.Kind.CloneApp -> launchApp
-        }.call(null, current)
+        return when (target.kind) {
+            PinnedTarget.Kind.Tool -> launchToolEntry(current)
+            PinnedTarget.Kind.Shortcut -> launchShortcutEntry(current)
+            PinnedTarget.Kind.AppEntry, PinnedTarget.Kind.CloneApp -> launchAppEntry(current)
+        }
+    }
+
+    private fun launchAppEntry(bean: Any): Boolean =
+        launchApp?.invoke(null, bean) != null
+
+    /** 17.13.0 工具启动与原生全部面板一致：ToolEntryHelper 按别名取 AbsTool，写 g 后调 k()。 */
+    private fun launchToolEntry(bean: Any): Boolean {
+        val owner = toolHelperActive?.get(null) ?: return false
+        val alias = aliasOf(bean) ?: return false
+        val tool = toolLookup?.invoke(owner, alias) ?: return false
+        try {
+            absToolKind?.set(tool, itemTypeField?.get(bean) as? Int ?: 0)
+            absToolHandle?.invoke(tool)
+        } catch (_: ReflectiveOperationException) {
+            return false
+        }
         return true
     }
 
+    private fun launchShortcutEntry(bean: Any): Boolean {
+        val alias = aliasOf(bean) ?: return false
+        val intent = shortcutIntentParse?.invoke(null, alias) as? Intent
+            ?: shortcuts?.invoke(null)?.let { owner ->
+                shortcut?.invoke(owner, alias)
+            }?.let { shortcutIntentField?.get(it) as? Intent }
+        if (intent != null) {
+            try {
+                context.startActivity(intent)
+                return true
+            } catch (_: RuntimeException) {
+                // 解析出的 Intent 不可用时回退厂商快捷方式入口。
+            }
+        }
+        return try {
+            shortcutLaunchFallback?.invoke(
+                null, pkgOf(bean) ?: "", activityOf(bean) ?: "", Bundle(),
+                UserHandle.getUserHandleForUid(targetUserId(bean) * 100_000),
+            )
+            true
+        } catch (_: ReflectiveOperationException) {
+            false
+        }
+    }
+
+    private fun targetUserId(bean: Any): Int = cloneUserIdOf(bean) ?: (android.os.Process.myUid() / 100_000)
+
     private fun entries(includeClones: Boolean): List<Any> {
-        val owner = active.call(null) ?: throw IllegalStateException("SIDEBAR_ENTRIES_NOT_READY")
-        val result = (tools.call(owner) as? List<*>).orEmpty() + (apps.call(owner) as? List<*>).orEmpty() +
-            if (includeClones) (shownApps.call(owner) as? List<*>).orEmpty().filter { bean ->
-                bean != null && beanClass.isInstance(bean) && cloned.call(bean) == true
-            } else emptyList()
-        return result.filterNotNull().filter(beanClass::isInstance)
+        val owner = activeOwner() ?: throw IllegalStateException("SIDEBAR_ENTRIES_NOT_READY")
+        val result = ArrayList<Any>()
+        if (tools != null && apps != null) {
+            result.addAll((tools.invoke(owner) as? List<*>).orEmpty().filterNotNull().filter(beanClass::isInstance))
+            result.addAll((apps.invoke(owner) as? List<*>).orEmpty().filterNotNull().filter(beanClass::isInstance))
+            if (includeClones && shownApps != null) {
+                result.addAll((shownApps.invoke(owner) as? List<*>).orEmpty().filterNotNull().filter(beanClass::isInstance))
+            }
+        } else {
+            // New API: traverse the existing proxies; do not initialize or mutate vendor helpers.
+            if (modernTools != null) {
+                result.addAll((modernTools.invoke(null) as? List<*>).orEmpty().filterNotNull().filter(beanClass::isInstance))
+            }
+            val proxies = ownerProxies?.get(owner) as? Iterable<*>
+            proxies?.forEach { proxy ->
+                if (proxy != null && dataProxyClass.isInstance(proxy)) {
+                    val items = proxyEntries?.invoke(proxy) as? List<*>
+                    items.orEmpty().filterNotNull().filter(beanClass::isInstance).forEach(result::add)
+                }
+            }
+            if (includeClones && modernUserEntries != null) {
+                result.addAll((modernUserEntries.invoke(null) as? List<*>).orEmpty().filterNotNull().filter(beanClass::isInstance))
+            }
+        }
+        return result.filter { bean -> includeClones || !clonedOf(bean) }
     }
 
     private fun target(bean: Any, userId: Int): PinnedTarget.Sidebar? {
-        if (hidden.call(bean) == true) return null
+        if (hiddenOf(bean)) return null
         val kind = SidebarEntryKind.fromNative(
-            type = type.call(bean) as? Int ?: return null,
-            category = category.call(bean) as? Int ?: return null,
-            isCloned = cloned.call(bean) == true,
-            entryUserId = cloneUserId.call(bean) as? Int ?: return null,
+            type = typeOf(bean) ?: return null,
+            category = categoryOf(bean) ?: return null,
+            isCloned = clonedOf(bean),
+            entryUserId = cloneUserIdOf(bean) ?: return null,
             ownerUserId = userId,
         ) ?: return null
-        val value = alias.call(bean) as? String ?: return null
+        val value = aliasOf(bean) ?: return null
         val result = PinnedTarget.Sidebar(kind, value, userId)
         return result.takeIf { PinnedTargetCodec.decode(PinnedTargetCodec.encode(it)) == it }
     }
@@ -112,7 +247,7 @@ internal class ColorOsSidebarEntries(private val context: Context, loader: Class
     private fun icon(bean: Any, target: PinnedTarget.Sidebar, packageName: String, cloneInfo: LauncherActivityInfo?): Bitmap {
         val drawable: Drawable? = when (target.kind) {
             PinnedTarget.Kind.Tool -> {
-                val id = iconRes.call(bean) as Int
+                val id = iconResOf(bean)
                 if (id == 0) null else context.getDrawable(id)
             }
             // 角标单独生成，避免圆形图标裁剪时切掉右下角。
@@ -120,9 +255,11 @@ internal class ColorOsSidebarEntries(private val context: Context, loader: Class
                 cloneInfo?.getIcon(context.resources.displayMetrics.densityDpi)
             } catch (_: RuntimeException) { null }
             else -> {
-                val owner = shortcuts.call(null)
-                val source = owner?.let { shortcut.call(it, target.alias) }
-                val bytes = source?.let { shortcutIcon.call(it) } as? ByteArray
+                val owner = shortcuts?.invoke(null) ?: shortcutsField?.get(null)
+                val source = owner?.let { shortcut.invoke(it, target.alias) }
+                val bytes = source?.let {
+                    shortcutIcon?.invoke(it) ?: shortcutIconField?.get(it)
+                } as? ByteArray
                 val bitmap = bytes?.takeIf { it.size <= 1_048_576 }?.let {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(it, 0, it.size, bounds)
@@ -168,8 +305,8 @@ internal class ColorOsSidebarEntries(private val context: Context, loader: Class
         }
 
     private fun clonedActivityInfo(bean: Any, packageName: String): LauncherActivityInfo? {
-        val userId = cloneUserId.call(bean) as? Int ?: return null
-        val activityName = activity.call(bean) as? String ?: return null
+        val userId = cloneUserIdOf(bean) ?: return null
+        val activityName = activityOf(bean) ?: return null
         if (userId !in 1..21_474) return null
         return try {
             context.getSystemService(LauncherApps::class.java)
@@ -188,3 +325,13 @@ internal class ColorOsSidebarEntries(private val context: Context, loader: Class
         throw exception
     }
 }
+
+
+private fun Class<*>.getMethodOrNull(name: String, vararg parameterTypes: Class<*>): Method? =
+    try { getMethod(name, *parameterTypes) } catch (_: NoSuchMethodException) { null }
+
+private fun Class<*>.getFieldOrNull(name: String): java.lang.reflect.Field? =
+    try { getField(name) } catch (_: NoSuchFieldException) { null }
+
+private fun Class<*>.getDeclaredFieldOrNull(name: String): java.lang.reflect.Field? =
+    try { getDeclaredField(name).apply { isAccessible = true } } catch (_: NoSuchFieldException) { null }

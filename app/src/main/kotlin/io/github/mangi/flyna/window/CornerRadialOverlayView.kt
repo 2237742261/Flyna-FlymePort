@@ -38,6 +38,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.mangi.flyna.config.PinnedTarget
 import io.github.mangi.flyna.gesture.CornerSide
+import io.github.mangi.flyna.gesture.GesturePoint
 import io.github.mangi.flyna.gesture.RadialGeometry
 import io.github.mangi.flyna.gesture.RadialLayout
 import io.github.mangi.flyna.platform.coloros.AppCatalogSnapshot
@@ -55,7 +56,8 @@ internal class CornerRadialOverlayView(
     interface Listener {
         fun onEntryCommitted(entry: RadialEntry, side: CornerSide)
 
-        fun onMorePanelRequested(side: CornerSide)
+        /** ring：1=外圈（应用轮盘），2=内圈；由长按「更多」弹出的内/外圈更多入口选择。 */
+        fun onMorePanelRequested(side: CornerSide, ring: Int = RING_OUTER)
 
         fun onDismissRequested()
 
@@ -505,14 +507,14 @@ internal class CornerRadialOverlayView(
         }
     }
 
-    private fun showMorePanel() {
+    private fun showMorePanel(ring: Int = RING_OUTER) {
         if (dismissing || panelMode) return
         selectedIndex = null
         handoffEntryProgress = entryProgress
         handoffLayout = layout
         handoffMetrics = metrics?.radial
         removeCallbacks(timeout)
-        listener.onMorePanelRequested(side)
+        listener.onMorePanelRequested(side, ring)
     }
 
     private fun commitImmediateAndFade(entry: RadialEntry) {
@@ -819,6 +821,7 @@ internal class CornerRadialOverlayView(
                 panelAlpha = panelAlpha,
                 contentScale = contentScale,
             )
+
         }
 
         private fun drawRadialItems(
@@ -1252,6 +1255,8 @@ internal class CornerRadialOverlayView(
         const val PANEL_CONTENT_TRANSLATION_FRACTION = 0.12f
         val PANEL_DECELERATE = DecelerateInterpolator(2.0f)
         const val TICK_INTERVAL_MS = 80L
+        const val RING_OUTER = 1
+        const val RING_INNER = 2
         const val GESTURE_TIMEOUT_MS = 5_000L
         const val PANEL_TIMEOUT_MS = 15_000L
         const val DISMISS_FALLBACK_GRACE_MS = 260L

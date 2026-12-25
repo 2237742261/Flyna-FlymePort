@@ -145,7 +145,11 @@ internal fun PinnedAppsScreen(
     val otherRingTargets =
         if (ringIndex == 0) state.settings.innerPinnedTargets else state.settings.pinnedTargets
     val addedSet = remember(displayed, otherRingTargets) { (displayed + otherRingTargets).toSet() }
+    // 存储上限（可超过轮盘显示上限：超出的条目不上轮盘，但仍保留在已固定列表里）
     val maxCount =
+        if (ringIndex == 0) ModulePreferences.MAX_OUTER_PINNED_STORED
+        else ModulePreferences.MAX_INNER_PINNED_APPS
+    val wheelLimit =
         if (ringIndex == 0) ModulePreferences.MAX_OUTER_PINNED_APPS
         else ModulePreferences.MAX_INNER_PINNED_APPS
     val atLimit = displayed.size >= maxCount
@@ -270,7 +274,7 @@ internal fun PinnedAppsScreen(
             item(key = "pinned_stage_header", contentType = "section_header") {
                 PinnedStageHeader(
                     count = displayed.size,
-                    maxCount = maxCount,
+                    maxCount = wheelLimit,
                     canClear = state.canChangeSettings && displayed.isNotEmpty(),
                     onClearClick = { clearDialogVisible = true },
                 )
@@ -376,7 +380,7 @@ internal fun PinnedAppsScreen(
             allEntries = allEntries,
             addedSet = addedSet,
             pinnedCount = displayed.size,
-            maxPinnedCount = maxCount,
+            maxPinnedCount = wheelLimit,
             atLimit = atLimit,
             gridColumns = gridColumns,
             canChangeSettings = state.canChangeSettings,

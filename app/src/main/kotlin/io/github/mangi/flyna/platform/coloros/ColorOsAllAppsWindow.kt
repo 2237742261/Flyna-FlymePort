@@ -121,6 +121,8 @@ internal class ColorOsAllAppsWindow(
             gravity = Gravity.TOP or Gravity.LEFT
         }
         root.addView(card, cardLayout)
+        // 点卡片外空白收起面板；搜索状态也一样（输入法窗口在面板之上，键盘按键不会落到这里，
+        // 所以打字时不会误关；只有真正点到面板外空白才关闭）。
         root.setOnClickListener { dismiss() }
         root.setOnApplyWindowInsetsListener { _, value ->
             insets = value
@@ -213,6 +215,8 @@ internal class ColorOsAllAppsWindow(
             return
         }
         context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(root.windowToken, 0)
+        root.clearFocus()
+        content.clearFocusForClose()
         startAnimation()
     }
 

@@ -63,9 +63,17 @@ internal object ModulePreferences {
     const val MAX_CORNER_ARC_LENGTH_DP = 160
     const val MIN_CORNER_ARC_WIDTH_DP = 4
     const val MAX_CORNER_ARC_WIDTH_DP = 24
+    /** 轮盘外圈显示上限。 */
     const val MAX_OUTER_PINNED_APPS = 6
+    /** 轮盘内圈显示上限。 */
     const val MAX_INNER_PINNED_APPS = 5
     const val MAX_PINNED_APPS = MAX_OUTER_PINNED_APPS + MAX_INNER_PINNED_APPS
+    /** 常用栏常驻：仅维护外圈轮盘溢出队列，上限 40。 */
+    const val MAX_OUTER_COMMON_APPS = 40
+    /** 外圈固定列表存储上限 = 轮盘前缀 + 常用队列。 */
+    const val MAX_OUTER_PINNED_STORED = MAX_OUTER_PINNED_APPS + MAX_OUTER_COMMON_APPS
+    /** 内圈只维护轮盘（常驻常用栏共用外圈队列）。 */
+    const val MAX_INNER_PINNED_STORED = MAX_INNER_PINNED_APPS
 
     fun coerceCornerArcLengthDp(value: Int): Int =
         value.coerceIn(MIN_CORNER_ARC_LENGTH_DP, MAX_CORNER_ARC_LENGTH_DP)

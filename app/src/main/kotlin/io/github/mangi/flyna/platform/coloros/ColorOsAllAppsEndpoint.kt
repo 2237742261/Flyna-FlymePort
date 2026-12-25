@@ -18,7 +18,10 @@ import android.os.RemoteException
 import android.os.SystemClock
 import android.os.UserManager
 import android.util.Log
+import io.github.mangi.flyna.BuildConfig
+import io.github.mangi.flyna.config.ModulePreferences
 import io.github.mangi.flyna.config.ModuleSettingsSnapshot
+import io.github.mangi.flyna.config.PinnedTargetCodec
 import io.github.mangi.flyna.hook.ProcessConfiguration
 import io.github.mangi.flyna.hook.ModuleEnvironmentState
 import io.github.mangi.flyna.window.AllAppsActionHandoff
@@ -73,12 +76,49 @@ internal class ColorOsAllAppsEndpoint(
         @Suppress("OVERRIDE_DEPRECATION") override fun onLowMemory() = Unit
     }
 
+    /** 固定列表在 App 进程改完后广播过来，让本进程的 configuration 立刻更新（不依赖 entry 端是否已绑定）。 */
+    private val pinnedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ModulePreferences.ACTION_PINNED_TARGETS_CHANGED) return
+            if (sentFromUid != moduleUid()) return
+            val encoded = intent.getStringExtra(ModulePreferences.EXTRA_PINNED_TARGETS) ?: return
+            val innerEncoded = intent.getStringExtra(ModulePreferences.EXTRA_INNER_PINNED_TARGETS)
+            val snapshot = configuration.snapshot
+            try {
+                configuration.override(
+                    snapshot.copy(
+                        enabled = intent.getBooleanExtra(ModulePreferences.EXTRA_MODULE_ENABLED, snapshot.enabled),
+                        pinsSaved = intent.getBooleanExtra(ModulePreferences.EXTRA_PINS_SAVED, snapshot.pinsSaved),
+                        pinnedTargets = PinnedTargetCodec.decodeList(encoded, ModulePreferences.MAX_OUTER_PINNED_STORED),
+                        innerPinsSaved = intent.getBooleanExtra(ModulePreferences.EXTRA_INNER_PINS_SAVED, snapshot.innerPinsSaved),
+                        innerPinnedTargets = innerEncoded?.let {
+                            PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_STORED)
+                        } ?: snapshot.innerPinnedTargets,
+                    ),
+                )
+            } catch (_: RuntimeException) {
+            }
+        }
+    }
+
+    private fun moduleUid(): Int = try {
+        service.packageManager.getApplicationInfo(
+            BuildConfig.APPLICATION_ID, android.content.pm.PackageManager.ApplicationInfoFlags.of(0),
+        ).uid
+    } catch (_: RuntimeException) {
+        -1
+    }
+
     val binder: IBinder get() = messenger.binder
 
     init {
         environment.start(service)
         environment.observe { if (!environment.isGestureAllowed()) cancel() }
         configuration.observe(settingsObserver)
+        try {
+            service.registerReceiver(pinnedReceiver, IntentFilter(ModulePreferences.ACTION_PINNED_TARGETS_CHANGED), Context.RECEIVER_EXPORTED)
+        } catch (_: RuntimeException) {
+        }
     }
 
     fun onUnbound(id: String?) {
@@ -121,6 +161,7 @@ internal class ColorOsAllAppsEndpoint(
         cancel()
         handler.removeCallbacksAndMessages(null)
         configuration.removeObserver(settingsObserver)
+        try { service.unregisterReceiver(pinnedReceiver) } catch (_: RuntimeException) {}
         environment.close()
     }
 
@@ -155,6 +196,7 @@ internal class ColorOsAllAppsEndpoint(
                     data.getLong(SidebarProtocol.DEADLINE),
                     reply,
                     data.getBoolean(SidebarProtocol.PANEL_LEFT, false),
+                    data.getInt(SidebarProtocol.PANEL_RING, SidebarProtocol.RING_OUTER),
                 )
                 return@safely
             }
@@ -193,6 +235,9 @@ internal class ColorOsAllAppsEndpoint(
                         onFailure = ::reportFailure,
                     )
                     current.window = window
+                    content.toolLaunchHook = { execute ->
+                        current.window?.beginItemClick(execute) ?: execute()
+                    }
                     window.show()
                     schedule()
                 }
@@ -213,15 +258,16 @@ internal class ColorOsAllAppsEndpoint(
         return true
     }
 
-    private fun prepare(id: String, deadline: Long, reply: Messenger, panelLeft: Boolean) {
+    private fun prepare(id: String, deadline: Long, reply: Messenger, panelLeft: Boolean, panelRing: Int) {
+        // 自绘面板不再依赖视觉符号解析；visualTarget 只用于模糊/阴影/圆角，拿不到也照常打开。
         val target = visualTarget()
-        if ((target == null && !visualTargetPending()) || request != null || !environmentAllowed() ||
+        if (request != null || !environmentAllowed() ||
             !SidebarProtocol.isValidDeadline(deadline, SystemClock.uptimeMillis(), SidebarProtocol.PREPARE_TIMEOUT_MS)
         ) {
             send(reply, id, SidebarProtocol.ABORTED)
             return
         }
-        val next = Request(id, deadline, reply, panelLeft)
+        val next = Request(id, deadline, reply, panelLeft, panelRing)
         request = next
         reply.binder.linkToDeath(next.death, 0)
         next.deathLinked = true
@@ -239,7 +285,9 @@ internal class ColorOsAllAppsEndpoint(
         watchingPackages = true
         service.registerComponentCallbacks(components)
         watchingConfiguration = true
-        if (target != null) next.content = ColorOsAllAppsContent(loader, target, next.panelLeft)
+        if (target != null) next.content = ColorOsAllAppsContent(service, loader, target, configuration, next.panelLeft, next.panelRing)
+        else next.content = ColorOsAllAppsContent(service, loader, null, configuration, next.panelLeft, next.panelRing)
+        next.content?.let { attachPinSessionHook(next, it) }
         advance()
     }
 
@@ -258,14 +306,10 @@ internal class ColorOsAllAppsEndpoint(
         }
         var content = current.content
         if (content == null) {
-            val target = visualTarget()
-            if (target != null) {
-                content = ColorOsAllAppsContent(loader, target, current.panelLeft)
-                current.content = content
-            } else if (!visualTargetPending()) {
-                finish(current, SidebarProtocol.ABORTED)
-                return@safely
-            }
+            // 17.13 起视觉符号解析可能整体失效，面板内容不依赖它，拿到什么用什么。
+            content = ColorOsAllAppsContent(service, loader, visualTarget(), configuration, current.panelLeft, current.panelRing)
+            attachPinSessionHook(current, content)
+            current.content = content
         }
         if (current.phase == Phase.Preparing && content?.ready() == true) {
             if (!content.sidebarHidden()) {
@@ -314,6 +358,29 @@ internal class ColorOsAllAppsEndpoint(
         send(current.reply, current.id, finalResult)
     }
 
+    private fun attachPinSessionHook(owner: Request, content: ColorOsAllAppsContent) {
+        content.pinSessionHook = { active -> notifyPinSession(owner, active) }
+    }
+
+    /** 把「管理」开关转给 system_server：由它绑定/解绑 Flyna 的 PinSessionService（保活/回收 App）。 */
+    private fun notifyPinSession(owner: Request, active: Boolean) {
+        try {
+            owner.reply.send(
+                SidebarProtocol.message(
+                    if (active) SidebarProtocol.PIN_SESSION_START else SidebarProtocol.PIN_SESSION_END,
+                    owner.id,
+                    0L,
+                    Process.myUid(),
+                ),
+            )
+            android.util.Log.i("FlynaPanel", "PIN_SESSION_NOTIFY active=" + active + " ring=" + owner.panelRing)
+        } catch (exception: RemoteException) {
+            reportFailure(exception)
+        } catch (exception: RuntimeException) {
+            reportFailure(exception)
+        }
+    }
+
     private fun send(reply: Messenger, id: String, what: Int) {
         try {
             reply.send(SidebarProtocol.message(what, id, 0, Process.myUid()))
@@ -344,6 +411,7 @@ internal class ColorOsAllAppsEndpoint(
         var deadline: Long,
         val reply: Messenger,
         val panelLeft: Boolean,
+        val panelRing: Int,
     ) {
         var phase = Phase.Preparing
         var exitStarted = false

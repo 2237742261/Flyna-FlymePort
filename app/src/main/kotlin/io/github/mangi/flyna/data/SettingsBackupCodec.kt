@@ -88,7 +88,7 @@ internal object SettingsBackupCodec {
                     pinnedTargets = if (settings.pinsSaved) {
                         PinnedTargetCodec.encodeList(
                             settings.pinnedTargets,
-                            ModulePreferences.MAX_OUTER_PINNED_APPS,
+                            ModulePreferences.MAX_OUTER_PINNED_STORED,
                         )
                     } else {
                         ""
@@ -97,7 +97,7 @@ internal object SettingsBackupCodec {
                     innerPinnedTargets = if (settings.innerPinsSaved) {
                         PinnedTargetCodec.encodeList(
                             settings.innerPinnedTargets,
-                            ModulePreferences.MAX_INNER_PINNED_APPS,
+                            ModulePreferences.MAX_INNER_PINNED_STORED,
                         )
                     } else {
                         ""
@@ -136,7 +136,7 @@ internal object SettingsBackupCodec {
             val bothDisabled = !m.leftCornerEnabled && !m.rightCornerEnabled
             val targets =
                 if (m.pinsSaved) {
-                    PinnedTargetCodec.decodeList(m.pinnedTargets, ModulePreferences.MAX_OUTER_PINNED_APPS)
+                    PinnedTargetCodec.decodeList(m.pinnedTargets, ModulePreferences.MAX_OUTER_PINNED_STORED)
                 } else {
                     emptyList()
                 }
@@ -144,7 +144,7 @@ internal object SettingsBackupCodec {
                 if (m.innerPinsSaved) {
                     PinnedTargetCodec.decodeList(
                         m.innerPinnedTargets,
-                        ModulePreferences.MAX_INNER_PINNED_APPS,
+                        ModulePreferences.MAX_INNER_PINNED_STORED,
                     )
                 } else {
                     emptyList()

@@ -126,11 +126,11 @@ internal class ColorOsFreeformCoordinator(
                 val encoded = intent.getStringExtra(ModulePreferences.EXTRA_PINNED_TARGETS) ?: return
                 val targets = PinnedTargetCodec.decodeList(
                     encoded,
-                    ModulePreferences.MAX_OUTER_PINNED_APPS,
+                    ModulePreferences.MAX_OUTER_PINNED_STORED,
                 )
                 val innerEncoded = intent.getStringExtra(ModulePreferences.EXTRA_INNER_PINNED_TARGETS)
                 val innerTargets = innerEncoded?.let {
-                    PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_APPS)
+                    PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_STORED)
                 }
                 configuration.override(
                     configuration.snapshot.copy(
@@ -172,6 +172,9 @@ internal class ColorOsFreeformCoordinator(
     @Volatile private var panelSwipeArmed = false
     private var panelSwipeDownX = 0f
     private var panelSwipeDownY = 0f
+    private var panelStatusPullArmed = false
+    private var panelStatusPullDownX = 0f
+    private var panelStatusPullDownY = 0f
     private val panelGuard =
         object : Runnable {
             override fun run() {
@@ -440,6 +443,7 @@ internal class ColorOsFreeformCoordinator(
                             }
                             enqueueWindowGestureEvent(event)
                             handlePanelHomeGesture(event)
+                            handlePanelStatusBarPull(event)
                         }
                         null
                     }
@@ -727,7 +731,7 @@ internal class ColorOsFreeformCoordinator(
         }
     }
 
-    override fun onMorePanelRequested(side: CornerSide) {
+    override fun onMorePanelRequested(side: CornerSide, ring: Int) {
         if (!isGestureEnvironmentAllowed()) {
             removeOverlay()
             return
@@ -738,6 +742,7 @@ internal class ColorOsFreeformCoordinator(
         startPanelGuard()
         if (!sidebar.open(
                 panelLeft = side == CornerSide.Left,
+                panelRing = ring,
                 beforeOpen = {
                     if (overlay === view && lastSettings.enabled && isGestureEnvironmentAllowed()) {
                         view.retainBackdropForPanel()
@@ -808,6 +813,68 @@ internal class ColorOsFreeformCoordinator(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panelSwipeArmed = false
+        }
+    }
+
+    /**
+     * 面板打开时从屏幕顶部（状态栏/控制中心区域）向下拉：收起更多面板，并主动展开通知中心/控制中心。
+     * 面板窗口是全屏 overlay，会吃掉顶部下拉手势；所以在系统层识别后收起面板并代为展开状态栏。
+     */
+    private fun handlePanelStatusBarPull(event: MotionEvent) {
+        if (!morePanelActive) {
+            panelStatusPullArmed = false
+            return
+        }
+        val density = context.resources.displayMetrics.density
+        val zoneBottom = statusBarHeightPx() + STATUS_PULL_ZONE_EXTRA_DP * density
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                panelStatusPullArmed = event.rawY <= zoneBottom
+                panelStatusPullDownX = event.rawX
+                panelStatusPullDownY = event.rawY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!panelStatusPullArmed) return
+                val downward = event.rawY - panelStatusPullDownY
+                val horizontal = kotlin.math.abs(event.rawX - panelStatusPullDownX)
+                if (downward >= STATUS_PULL_DISTANCE_DP * density &&
+                    horizontal <= STATUS_PULL_MAX_DRIFT_DP * density
+                ) {
+                    panelStatusPullArmed = false
+                    val startX = panelStatusPullDownX
+                    val screenWidth = context.resources.displayMetrics.widthPixels
+                    handler.post {
+                        closeMorePanelOnMain("MORE_PANEL_CLOSED_BY_STATUS_PULL")
+                        val controlCenter = startX >= screenWidth * 0.55f
+                        handler.postDelayed({ expandStatusBar(controlCenter) }, STATUS_EXPAND_DELAY_MS)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panelStatusPullArmed = false
+        }
+    }
+
+    private fun statusBarHeightPx(): Int {
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) context.resources.getDimensionPixelSize(id)
+        else (24f * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun expandStatusBar(controlCenter: Boolean) {
+        try {
+            val manager = context.getSystemService(Context.STATUS_BAR_SERVICE) ?: return
+            val controlCenterMethod =
+                if (controlCenter) runCatching { manager.javaClass.getMethod("expandSettingsPanel") }.getOrNull() else null
+            if (controlCenterMethod != null) {
+                controlCenterMethod.invoke(manager)
+            } else {
+                manager.javaClass.getMethod("expandNotificationsPanel").invoke(manager)
+            }
+            logger(Log.INFO, "STATUS_BAR_EXPANDED controlCenter=$controlCenter", null)
+        } catch (exception: ReflectiveOperationException) {
+            logger(Log.WARN, "STATUS_BAR_EXPAND_FAILED", exception)
+        } catch (exception: RuntimeException) {
+            logger(Log.WARN, "STATUS_BAR_EXPAND_FAILED", exception)
         }
     }
 
@@ -1041,6 +1108,10 @@ internal class ColorOsFreeformCoordinator(
         const val HOME_GESTURE_ZONE_DP = 24f
         const val HOME_GESTURE_DISTANCE_DP = 40f
         const val HOME_GESTURE_MAX_DRIFT_DP = 40f
+        const val STATUS_PULL_ZONE_EXTRA_DP = 16f
+        const val STATUS_PULL_DISTANCE_DP = 20f
+        const val STATUS_PULL_MAX_DRIFT_DP = 80f
+        const val STATUS_EXPAND_DELAY_MS = 80L
         const val CATALOG_THREAD_NAME = "Flyna-Catalog"
         const val OVERLAY_FAILURE_LOG_INTERVAL_MS = 10_000L
         val CRITICAL_PACKAGES =

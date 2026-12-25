@@ -8,6 +8,27 @@ internal enum class PinnedCategoryTab {
     Shortcuts,
 }
 
+internal data class PinnedPanelSections<T>(
+    val wheel: List<T>,
+    val common: List<T>,
+)
+
+/**
+ * 固定列表按顺序分成轮盘前缀与溢出常用队列。删除轮盘项后，下一项自然从 common 提升到 wheel。
+ * 内圈可传 showCommon=false：只管理轮盘，不暴露溢出栏。
+ */
+internal fun <T> splitPinnedForPanel(
+    orderedPins: List<T>,
+    wheelLimit: Int,
+    showCommon: Boolean,
+): PinnedPanelSections<T> {
+    val safeLimit = wheelLimit.coerceAtLeast(0)
+    return PinnedPanelSections(
+        wheel = orderedPins.take(safeLimit),
+        common = if (showCommon) orderedPins.drop(safeLimit) else emptyList(),
+    )
+}
+
 internal data class PinnedToggleResult(
     val targets: List<PinnedTarget>,
     val reachedLimit: Boolean = false,

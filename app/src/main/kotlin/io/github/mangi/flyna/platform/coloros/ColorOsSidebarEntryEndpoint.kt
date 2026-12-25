@@ -61,14 +61,14 @@ internal class ColorOsSidebarEntryEndpoint(
                     ),
                     pinnedTargets = PinnedTargetCodec.decodeList(
                         encoded,
-                        ModulePreferences.MAX_OUTER_PINNED_APPS,
+                        ModulePreferences.MAX_OUTER_PINNED_STORED,
                     ),
                     innerPinsSaved = intent.getBooleanExtra(
                         ModulePreferences.EXTRA_INNER_PINS_SAVED,
                         configuration.snapshot.innerPinsSaved,
                     ),
                     innerPinnedTargets = innerEncoded?.let {
-                        PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_APPS)
+                        PinnedTargetCodec.decodeList(it, ModulePreferences.MAX_INNER_PINNED_STORED)
                     } ?: configuration.snapshot.innerPinnedTargets,
                 ),
             )

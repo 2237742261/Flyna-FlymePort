@@ -16,7 +16,7 @@ class AdaptiveOverlayGeometryTest {
             density = 1f, radialItemCount = 7, radialInsets = radialInsets,
             fontScale = 1f, panelItemCount = 40, anchorOnLeft = true,
         )
-        assertEquals(262f * ((262f - 50f * 0.2f) / 262f) - 2f, metrics.radial.radius, 0.001f)
+        assertEquals(259f * ((259f - 47f * 0.2f) / 259f) - 2f, metrics.radial.radius, 0.001f)
         assertTrue(metrics.panel.bounds.left >= panelInsets.left)
         val layout = io.github.mangi.flyna.gesture.RadialGeometry.layout(
             io.github.mangi.flyna.gesture.CornerSide.Left,

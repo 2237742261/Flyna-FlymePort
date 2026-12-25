@@ -5,8 +5,8 @@ internal object RadialIconGeometry {
     /** 外圈（含“更多”）加内圈的槽位上限；条目数只影响角度，不影响半径。 */
     internal const val MAX_TOTAL_ITEMS = 12
     private const val BASE_SHORT_EDGE_DP = 400f
-    private const val BASE_RADIUS_DP = 262f
-    private const val BASE_ICON_DIAMETER_DP = 50f
+    private const val BASE_RADIUS_DP = 259f
+    private const val BASE_ICON_DIAMETER_DP = 47f
     private const val RING_GAP_DP = 9.5f
     private const val OUTER_INSET_DP = 2f
     private val RADIAL_SCALE = (BASE_RADIUS_DP - BASE_ICON_DIAMETER_DP * 0.5f * 0.4f) / BASE_RADIUS_DP

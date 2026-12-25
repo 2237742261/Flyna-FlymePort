@@ -22,6 +22,7 @@ import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
+import io.github.mangi.flyna.framework.PinCommandReceiver
 import io.github.mangi.flyna.window.MorePanelSession
 import java.util.UUID
 import java.lang.reflect.InvocationTargetException
@@ -51,10 +52,16 @@ internal class ColorOsSidebarClient(
     private val reply = Messenger(Handler(handler.looper, ::receive))
     private var lastFailureAt = -5_000L
 
+    /** 「管理」模式保活：由 system_server 绑定 Flyna 的 PinSessionService（静默拉起 App 并保活）。 */
+    private var pinSessionConnection: ServiceConnection? = null
+    private var pinSessionContext: Context? = null
+    @Volatile private var sidebarUid: Int = -1
+
     val isPending: Boolean get() = current?.committed == false
 
     fun open(
         panelLeft: Boolean,
+        panelRing: Int = SidebarProtocol.RING_OUTER,
         beforeOpen: () -> Boolean, onResult: (Outcome) -> Unit,
         onExitStarted: () -> Unit, onHideBackdrop: (() -> Unit) -> Unit, onClosed: () -> Unit,
     ): Boolean {
@@ -63,6 +70,7 @@ internal class ColorOsSidebarClient(
             Request(
                 MorePanelSession(UUID.randomUUID().toString(), SystemClock.uptimeMillis() + SidebarProtocol.PREPARE_TIMEOUT_MS),
                 panelLeft,
+                panelRing,
                 beforeOpen, onResult, onExitStarted, onHideBackdrop, onClosed,
             )
         current = request
@@ -107,6 +115,7 @@ internal class ColorOsSidebarClient(
             return
         }
         request.targetUid = uid
+        sidebarUid = uid
         if (!request.active.get() || SystemClock.uptimeMillis() >= request.session.deadline) return
         if (Settings.Secure.getInt(userContext.contentResolver, "edge_panel_toggle", -1) == 1) {
             // 系统侧边栏开启时优先同步常驻端握手，关闭或不可用时直接绑定 UI 服务。
@@ -127,6 +136,15 @@ internal class ColorOsSidebarClient(
     }
 
     private fun receive(message: Message): Boolean {
+        val what = message.what
+        if (what == SidebarProtocol.PIN_SESSION_START || what == SidebarProtocol.PIN_SESSION_END) {
+            val expectedUid = current?.targetUid ?: sidebarUid
+            if (expectedUid < 0 ||
+                !SidebarProtocol.isTrustedPeer(message.sendingUid, expectedUid, message.arg1)
+            ) return true
+            if (what == SidebarProtocol.PIN_SESSION_START) startPinSession() else stopPinSession()
+            return true
+        }
         val request = current ?: return true
         if (!SidebarProtocol.isTrustedPeer(message.sendingUid, request.targetUid, message.arg1)) return true
         try {
@@ -210,6 +228,7 @@ internal class ColorOsSidebarClient(
                         request.targetUid,
                         reply,
                         panelLeft = request.panelLeft,
+                        panelRing = request.panelRing,
                     ),
                 )
             }
@@ -250,10 +269,88 @@ internal class ColorOsSidebarClient(
         }
     }
 
+    private fun startPinSession() {
+        if (pinSessionConnection != null) return
+        val userContext = current?.userContext ?: runCatching {
+            val userId = ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int
+            val user = UserHandle::class.java.getMethod("of", Int::class.javaPrimitiveType)
+                .invoke(null, userId) as UserHandle
+            Context::class.java.getMethod(
+                "createContextAsUser", UserHandle::class.java, Int::class.javaPrimitiveType,
+            ).invoke(context, user, 0) as Context
+        }.getOrNull()
+        if (userContext == null) {
+            log(Log.WARN, "PIN_SESSION_NO_USER_CONTEXT", null)
+            return
+        }
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                log(Log.INFO, "PIN_SESSION_CONNECTED", null)
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (pinSessionConnection === this) {
+                    pinSessionConnection = null
+                    pinSessionContext = null
+                }
+                log(Log.WARN, "PIN_SESSION_DISCONNECTED", null)
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                if (pinSessionConnection === this) stopPinSession()
+                log(Log.WARN, "PIN_SESSION_BINDING_DIED", null)
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                if (pinSessionConnection === this) stopPinSession()
+                log(Log.WARN, "PIN_SESSION_NULL_BINDING", null)
+            }
+        }
+        val intent = Intent().setComponent(
+            ComponentName(PIN_SESSION_PACKAGE, PIN_SESSION_SERVICE_CLASS),
+        )
+        val bound = try {
+            userContext.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+        } catch (exception: RuntimeException) {
+            log(Log.WARN, "PIN_SESSION_BIND_FAILED", exception)
+            false
+        }
+        if (bound) {
+            pinSessionConnection = connection
+            pinSessionContext = userContext
+            log(Log.INFO, "PIN_SESSION_BIND", null)
+        } else {
+            log(Log.WARN, "PIN_SESSION_BIND_REFUSED", null)
+        }
+        // 兜底：绑定之外再发一次显式唤醒广播（system UID 发送不受后台广播限制）。
+        try {
+            val wake = Intent(PinCommandReceiver.ACTION_PIN_WAKE)
+                .setComponent(ComponentName(PIN_SESSION_PACKAGE, PinCommandReceiver.COMPONENT_CLASS))
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
+            userContext.sendBroadcast(wake)
+        } catch (exception: RuntimeException) {
+            log(Log.WARN, "PIN_SESSION_WAKE_SEND_FAILED", exception)
+        }
+    }
+
+    private fun stopPinSession() {
+        val connection = pinSessionConnection ?: return
+        val userContext = pinSessionContext
+        pinSessionConnection = null
+        pinSessionContext = null
+        try {
+            userContext?.unbindService(connection)
+        } catch (exception: RuntimeException) {
+            log(Log.WARN, "PIN_SESSION_UNBIND_FAILED", exception)
+        }
+        log(Log.INFO, "PIN_SESSION_RELEASE", null)
+    }
+
     private fun finish(request: Request, outcome: Outcome) {
         if (current !== request) return
         current = null
         request.active.set(false)
+        stopPinSession()
         val onResult = request.onResult
         val onClosed = request.onClosed.takeIf { request.committed }
         request.beforeOpen = null
@@ -309,6 +406,7 @@ internal class ColorOsSidebarClient(
     private inner class Request(
         val session: MorePanelSession,
         val panelLeft: Boolean,
+        val panelRing: Int,
         var beforeOpen: (() -> Boolean)?,
         var onResult: ((Outcome) -> Unit)?,
         var onExitStarted: (() -> Unit)?,
@@ -447,5 +545,7 @@ internal class ColorOsSidebarClient(
 
     private companion object {
         val COMPONENT = ComponentName(ColorOsSidebarTarget.PACKAGE_NAME, ColorOsSidebarTarget.SERVICE_CLASS)
+        const val PIN_SESSION_PACKAGE = "io.github.mangi.flyna"
+        const val PIN_SESSION_SERVICE_CLASS = "io.github.mangi.flyna.framework.PinSessionService"
     }
 }
